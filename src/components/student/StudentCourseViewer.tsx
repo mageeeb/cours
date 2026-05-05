@@ -138,13 +138,27 @@ function StudentSlideRenderer({ slide }: { slide: Slide }) {
 
   if (slide.type === 'code') return (
     <div style={{ width: '100%', maxWidth: 1100 }}>
-      <div className="mono text-xs tracking-widest mb-2" style={{ color: 'var(--cyan)' }}>// Code</div>
-      <h2 className="text-2xl font-extrabold mb-4" style={{ color: 'var(--cyan)' }}>{slide.title}</h2>
-      {c.code
-        ? <CodeRunner code={c.code} language={c.language || 'javascript'} filename={c.filename} variant="inline" />
-        : <p className="text-sm" style={{ color: 'var(--muted)' }}>Aucun code disponible.</p>
-      }
-      {c.note && <p className="mt-4 text-sm border-l-2 pl-3" style={{ borderColor: 'var(--cyan)', color: '#90a0c0' }}>💡 {c.note}</p>}
+      <div className="mono text-xs tracking-widest mb-2" style={{ color: 'var(--cyan)' }}>// CODE</div>
+      <h2 className="text-2xl font-extrabold mb-5" style={{ color: 'var(--cyan)' }}>{slide.title}</h2>
+      {c.code ? (
+        <>
+          <div style={{ border: '1px solid rgba(0,245,255,0.15)', background: 'rgba(0,10,20,0.8)', marginBottom: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderBottom: '1px solid rgba(0,245,255,0.08)', background: 'rgba(0,245,255,0.03)' }}>
+              <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#ff5f57' }} />
+              <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#febc2e' }} />
+              <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#28c840' }} />
+              <span className="mono" style={{ fontSize: 11, color: 'rgba(0,245,255,0.4)', marginLeft: 8 }}>{c.filename || 'code'}</span>
+            </div>
+            <pre style={{ padding: '20px 24px', fontSize: '0.875rem', lineHeight: 1.8, color: '#b0d4ff', overflowX: 'auto', margin: 0, fontFamily: 'monospace' }}>
+              <CodeHighlight code={c.code} language={c.language || 'javascript'} />
+            </pre>
+          </div>
+          {c.note && <p className="mb-4 text-sm border-l-2 pl-3" style={{ borderColor: 'var(--cyan)', color: 'rgba(0,245,255,0.7)' }}>💡 {c.note}</p>}
+          <CodeRunner code={c.code} language={c.language || 'javascript'} filename={c.filename} variant="default" />
+        </>
+      ) : (
+        <p className="text-sm" style={{ color: 'var(--muted)' }}>Aucun code disponible.</p>
+      )}
     </div>
   )
 
@@ -201,4 +215,24 @@ function StudentSlideRenderer({ slide }: { slide: Slide }) {
   )
 
   return <div style={{ color: 'var(--muted)' }}>Type: {slide.type}</div>
+}
+
+function CodeHighlight({ code, language }: { code: string; language: string }) {
+  const isJs = ['javascript', 'js', 'typescript', 'ts', 'jquery'].includes(language.toLowerCase())
+  if (!isJs) return <>{code}</>
+
+  const comments = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g
+  const strings = /(["'`])((?:\\.|\$\{[^}]*\}|(?!\1)[^\\])*)\1/g
+  const keywords = /\b(const|let|var|function|return|if|else|for|while|class|import|export|from|async|await|new|this|typeof|instanceof|null|undefined|true|false|=>)\b/g
+  const numbers = /\b(\d+\.?\d*)\b/g
+
+  let result = code
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  result = result
+    .replace(comments, '<span style="color:#5a6a8a">$1</span>')
+    .replace(strings, '<span style="color:#98d982">$1$2$1</span>')
+    .replace(keywords, '<span style="color:#c79dff">$1</span>')
+    .replace(numbers, '<span style="color:#f9914a">$1</span>')
+
+  return <span dangerouslySetInnerHTML={{ __html: result }} />
 }
