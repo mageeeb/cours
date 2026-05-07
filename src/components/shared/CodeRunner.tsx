@@ -1,13 +1,15 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
+import dynamic from 'next/dynamic'
 
 type LogLevel = 'log' | 'error' | 'warn' | 'info'
 type Line = { id: number; level: LogLevel; text: string }
 let _seq = 0
 const nid = () => ++_seq
 
-const JS_LANGS = new Set(['javascript', 'js', 'typescript', 'ts', 'jquery'])
+const JS_LANGS = new Set(['javascript', 'js', 'typescript', 'ts'])
 const HTML_LANGS = new Set(['html'])
+const JQUERY_LANGS = new Set(['jquery'])
 
 const LOG_COLOR: Record<string, string> = {
   log: '#7fff7f',
@@ -16,61 +18,150 @@ const LOG_COLOR: Record<string, string> = {
   info: 'rgba(0,245,255,0.85)',
 }
 
+const EDITOR_OPTIONS = {
+  minimap: { enabled: false },
+  fontSize: 13,
+  lineNumbers: 'on' as const,
+  scrollBeyondLastLine: false,
+  wordWrap: 'on' as const,
+  tabSize: 2,
+  automaticLayout: true,
+  padding: { top: 8, bottom: 8 },
+  scrollbar: { vertical: 'auto' as const, horizontal: 'hidden' as const, useShadows: false },
+  overviewRulerLanes: 0,
+  folding: false,
+  glyphMargin: false,
+  contextmenu: false,
+  renderLineHighlight: 'none' as const,
+  selectionHighlight: false,
+  occurrencesHighlight: 'off' as const,
+}
+
+const EDITOR_OPTIONS_SM = { ...EDITOR_OPTIONS, fontSize: 11 }
+
+// Dynamic import — avoids SSR issues with Monaco web workers
+const MonacoEditor = dynamic(() => import('@monaco-editor/react'), {
+  ssr: false,
+  loading: () => (
+    <div style={{ flex: 1, background: '#1e1e1e', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <span style={{ color: 'rgba(255,255,255,0.18)', fontFamily: 'monospace', fontSize: 11, letterSpacing: '0.1em' }}>chargement éditeur···</span>
+    </div>
+  ),
+})
+
+// ── HTML document builders ───────────────────────────────────────────────────
+
+const CONSOLE_BRIDGE = [
+  ';(function(){',
+  'var _s=function(l,a){try{parent.postMessage({__cr:1,level:l,text:a.map(function(x){',
+  'try{return typeof x==="object"&&x!==null?JSON.stringify(x,null,2):String(x)}catch(e){return String(x)}',
+  '}).join(" ")},"*")}catch(e){}};',
+  'window.console={log:function(){_s("log",[].slice.call(arguments))},',
+  'error:function(){_s("error",[].slice.call(arguments))},',
+  'warn:function(){_s("warn",[].slice.call(arguments))},',
+  'info:function(){_s("info",[].slice.call(arguments))}};',
+  'window.onerror=function(m,s,l){_s("error",[m+(l?" (line "+l+")":"")]);return true};',
+  '})();',
+].join('')
+
+const JQ_CDN = '<script src="https://code.jquery.com/jquery-3.7.1.min.js"></' + 'script>'
+
+function isFullHtmlDoc(s: string) {
+  const t = s.trimStart()
+  return /^<!doctype\b/i.test(t) || /^<html\b/i.test(t)
+}
+
 function mkDoc(code: string, lang: string): string {
-  if (HTML_LANGS.has(lang)) return code
+  // Pass HTML documents straight through (handles auto-detected HTML in JS editors)
+  if (HTML_LANGS.has(lang) || isFullHtmlDoc(code)) return code
   const escaped = code.replace(/<\/script>/gi, '<\\/script>')
   return [
-    '<!DOCTYPE html>',
-    '<html><head><meta charset="utf-8">',
-    '<script src="https://code.jquery.com/jquery-3.7.1.min.js"></' + 'script>',
-    '</head>',
+    '<!DOCTYPE html><html><head><meta charset="utf-8">' + JQ_CDN + '</head>',
     '<body style="margin:0;padding:10px;background:#07070f;color:#c0d8ff;font-family:sans-serif;font-size:13px">',
     '<div id="app"></div>',
-    '<script>',
-    ';(function(){',
-    'var _s=function(l,a){try{parent.postMessage({__cr:1,level:l,text:a.map(function(x){try{return typeof x===\'object\'&&x!==null?JSON.stringify(x,null,2):String(x)}catch(e){return String(x)}}).join(\' \')},"*")}catch(e){}};',
-    'window.console={log:function(){_s("log",[].slice.call(arguments))},error:function(){_s("error",[].slice.call(arguments))},warn:function(){_s("warn",[].slice.call(arguments))},info:function(){_s("info",[].slice.call(arguments))}};',
-    'window.onerror=function(m,s,l){_s("error",[m+(l?" (line "+l+")":"")]);return true};',
-    '})();',
-    '</' + 'script>',
-    '<script>',
-    'try{' + escaped + '}catch(e){parent.postMessage({__cr:1,level:"error",text:e.message},"*")}',
-    '</' + 'script>',
+    '<script>' + CONSOLE_BRIDGE + '</' + 'script>',
+    '<script>try{' + escaped + '}catch(e){parent.postMessage({__cr:1,level:"error",text:e.message},"*")}</' + 'script>',
     '</body></html>',
   ].join('\n')
 }
 
+function mkDocJquery(html: string, js: string): string {
+  const escaped = js.replace(/<\/script>/gi, '<\\/script>')
+  const userScript = '<script>' + CONSOLE_BRIDGE + 'try{$(function(){' + escaped + '})}catch(e){parent.postMessage({__cr:1,level:"error",text:e.message},"*")}</' + 'script>'
+
+  if (isFullHtmlDoc(html)) {
+    // Full HTML document — inject jQuery CDN (if absent) + user script into existing doc
+    let doc = html
+    if (!/jquery/i.test(doc)) {
+      doc = doc.includes('</head>')
+        ? doc.replace('</head>', JQ_CDN + '\n</head>')
+        : doc.replace(/<body\b/i, JQ_CDN + '\n<body')
+    }
+    return doc.includes('</body>')
+      ? doc.replace('</body>', userScript + '\n</body>')
+      : doc + userScript
+  }
+
+  // Body snippet — wrap in standard template
+  return [
+    '<!DOCTYPE html><html><head><meta charset="utf-8">' + JQ_CDN,
+    '<style>*{box-sizing:border-box}body{margin:0;padding:14px;font-family:sans-serif;font-size:14px;color:#222;background:#fff}</style>',
+    '</head><body>',
+    html,
+    userScript,
+    '</body></html>',
+  ].join('\n')
+}
+
+// ── Monaco language helper ───────────────────────────────────────────────────
+
+function monacoLang(lang: string, isHTML: boolean): string {
+  if (lang === 'typescript' || lang === 'ts') return 'typescript'
+  if (lang === 'css') return 'css'
+  if (lang === 'json') return 'json'
+  if (isHTML) return 'html'
+  return 'javascript'
+}
+
+// ── CodeRunner ───────────────────────────────────────────────────────────────
+
 /**
- * inline  — always open, no toggle, large panel (for code slides)
- * compact — small, toggle to open (for PresentationMode)
- * default — medium, toggle to open (was the old behavior)
+ * variant:
+ *   'inline'  — always open, Monaco IDE, large (for slide side panel)
+ *   'compact' — collapsible, small
+ *   'default' — collapsible, medium
  */
 export function CodeRunner({
   code,
   language,
   filename,
   variant = 'default',
+  htmlTemplate = '',
 }: {
   code: string
   language: string
   filename?: string
-  /** 'inline' = always open on slide · 'compact' = collapsible small · 'default' = collapsible medium */
   variant?: 'inline' | 'compact' | 'default'
+  htmlTemplate?: string
 }) {
   const inline = variant === 'inline'
   const compact = variant === 'compact'
 
   const [editor, setEditor] = useState(code)
+  const [jqueryHtml, setJqueryHtml] = useState(htmlTemplate)
   const [lines, setLines] = useState<Line[]>([])
   const [open, setOpen] = useState(inline)
   const [busy, setBusy] = useState(false)
-  const jsIframeRef = useRef<HTMLIFrameElement>(null)
   const htmlIframeRef = useRef<HTMLIFrameElement>(null)
+  const jsIframeRef = useRef<HTMLIFrameElement>(null)
   const termRef = useRef<HTMLDivElement>(null)
-  const lang = (language || 'javascript').toLowerCase()
-  const isHTML = HTML_LANGS.has(lang)
-  const canRun = JS_LANGS.has(lang) || isHTML
 
+  const lang = (language || 'javascript').toLowerCase()
+  const isJQuery = JQUERY_LANGS.has(lang)
+  const isHTML = !isJQuery && (HTML_LANGS.has(lang) || /^\s*<!doctype\b/i.test(editor) || /^\s*<html\b/i.test(editor))
+  const canRun = isJQuery || JS_LANGS.has(lang) || isHTML
+
+  // Console message receiver
   useEffect(() => {
     const h = (e: MessageEvent) => {
       if (!e.data?.__cr) return
@@ -85,44 +176,77 @@ export function CodeRunner({
     if (termRef.current) termRef.current.scrollTop = termRef.current.scrollHeight
   }, [lines])
 
+  // Live preview — auto-runs on code change (debounced) for HTML/jQuery
+  useEffect(() => {
+    if (!open || (!isJQuery && !isHTML)) return
+    const t = setTimeout(() => {
+      if (isJQuery && htmlIframeRef.current) {
+        htmlIframeRef.current.srcdoc = mkDocJquery(jqueryHtml, editor)
+      } else if (isHTML && htmlIframeRef.current) {
+        htmlIframeRef.current.srcdoc = mkDoc(editor, 'html')
+      }
+    }, 700)
+    return () => clearTimeout(t)
+  }, [editor, jqueryHtml, isJQuery, isHTML, open])
+
   function run(e?: React.MouseEvent) {
     e?.stopPropagation()
     setLines([])
     setBusy(true)
-    const iref = isHTML ? htmlIframeRef : jsIframeRef
-    if (iref.current) iref.current.srcdoc = mkDoc(editor, lang)
-    setTimeout(() => setBusy(false), 700)
+    if (isJQuery) {
+      if (htmlIframeRef.current) htmlIframeRef.current.srcdoc = mkDocJquery(jqueryHtml, editor)
+    } else {
+      const iref = isHTML ? htmlIframeRef : jsIframeRef
+      if (iref.current) iref.current.srcdoc = mkDoc(editor, lang)
+    }
+    setTimeout(() => setBusy(false), 600)
   }
 
   function reset(e?: React.MouseEvent) {
     e?.stopPropagation()
     setEditor(code)
+    setJqueryHtml(htmlTemplate)
     setLines([])
-    const iref = isHTML ? htmlIframeRef : jsIframeRef
-    if (iref.current) iref.current.srcdoc = ''
+    if (htmlIframeRef.current) htmlIframeRef.current.srcdoc = ''
+    if (jsIframeRef.current) jsIframeRef.current.srcdoc = ''
   }
 
   if (!canRun) return null
 
-  const panelH = inline ? 320 : compact ? 170 : 230
-  const fontSize = compact ? 11 : 13
+  // Heights — inline is larger to dominate the slide layout
+  const totalH = isJQuery
+    ? (inline ? 600 : compact ? 280 : 400)
+    : (inline ? 460 : compact ? 210 : 300)
+  const editorOpts = compact ? EDITOR_OPTIONS_SM : EDITOR_OPTIONS
+  const BAR_H = 34
+  const PANEL_H = totalH - BAR_H
+
+  // For jQuery: split left column into HTML (38%) + jQuery (62%)
+  const htmlEditorH = Math.round(PANEL_H * 0.38)
+  const jqEditorH = PANEL_H - htmlEditorH
+  const LABEL_H = 26
 
   return (
     <div
       onClick={e => e.stopPropagation()}
-      style={{ border: '1px solid rgba(0,245,255,0.18)', background: '#03030b', marginTop: inline ? 0 : 14 }}
+      style={{ border: '1px solid rgba(0,245,255,0.2)', background: '#1e1e1e', marginTop: inline ? 0 : 14, overflow: 'hidden' }}
     >
-      {/* ── Bar ── */}
+      {/* ── Top bar ── */}
       <div style={{
+        height: BAR_H,
         display: 'flex', alignItems: 'center', gap: 8,
-        padding: inline ? '8px 14px' : '6px 12px',
-        borderBottom: open ? '1px solid rgba(0,245,255,0.08)' : 'none',
-        background: 'rgba(0,245,255,0.025)',
+        padding: '0 12px',
+        borderBottom: open ? '1px solid rgba(255,255,255,0.07)' : 'none',
+        background: '#252526',
+        flexShrink: 0,
       }}>
-        <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'rgba(0,245,255,0.55)', display: 'block', flexShrink: 0, boxShadow: '0 0 6px rgba(0,245,255,0.55)' }} />
-        <span className="mono" style={{ fontSize: 9, letterSpacing: '0.2em', color: 'rgba(0,245,255,0.5)', flex: 1 }}>
-          {inline ? 'ÉDITEUR INTERACTIF' : 'TERMINAL'}
+        <span style={{ width: 7, height: 7, borderRadius: '50%', background: isJQuery ? '#0af' : 'rgba(0,245,255,0.6)', flexShrink: 0, boxShadow: `0 0 6px ${isJQuery ? '#0af' : 'rgba(0,245,255,0.6)'}` }} />
+        <span style={{ fontSize: 9, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.35)', fontFamily: 'monospace', flex: 1 }}>
+          {isJQuery ? 'IDE JQUERY INTERACTIF' : inline ? 'ÉDITEUR INTERACTIF' : 'TERMINAL'}
         </span>
+        {(isJQuery || isHTML) && open && (
+          <span style={{ fontSize: 8, color: 'rgba(0,245,255,0.35)', fontFamily: 'monospace', letterSpacing: '0.1em' }}>● LIVE</span>
+        )}
         {open && (
           <>
             <button onClick={reset} style={btnStyle(false)}>RESET</button>
@@ -131,12 +255,8 @@ export function CodeRunner({
             </button>
           </>
         )}
-        {/* no toggle for inline variant */}
         {!inline && (
-          <button
-            onClick={e => { e.stopPropagation(); setOpen(v => !v) }}
-            style={toggleStyle(open)}
-          >
+          <button onClick={e => { e.stopPropagation(); setOpen(v => !v) }} style={toggleStyle(open)}>
             {open ? '▲' : '▶ ESSAYER'}
           </button>
         )}
@@ -144,91 +264,151 @@ export function CodeRunner({
 
       {/* ── Panels ── */}
       {open && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', height: panelH }}>
+        isJQuery ? (
+          /* ── jQuery IDE: [HTML + jQuery stacked] | [Preview] ── */
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', height: PANEL_H }}>
 
-          {/* Left — editor */}
-          <div style={{ display: 'flex', flexDirection: 'column', borderRight: '1px solid rgba(0,245,255,0.07)' }}>
-            <div style={{ padding: '4px 12px', borderBottom: '1px solid rgba(0,245,255,0.05)' }}>
-              <span className="mono" style={{ fontSize: 9, color: 'rgba(255,255,255,0.22)' }}>
-                {filename || `script.${lang}`}
-              </span>
+            {/* Left column: stacked editors */}
+            <div style={{ display: 'flex', flexDirection: 'column', borderRight: '1px solid rgba(255,255,255,0.07)', overflow: 'hidden' }}>
+
+              {/* HTML editor */}
+              <div style={{ height: htmlEditorH, display: 'flex', flexDirection: 'column', borderBottom: '1px solid rgba(255,80,80,0.2)', flexShrink: 0 }}>
+                <div style={{ height: LABEL_H, display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', background: '#2d2020', borderBottom: '1px solid rgba(255,80,80,0.12)', flexShrink: 0 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#ff7b7b', flexShrink: 0 }} />
+                  <span style={{ fontSize: 9, color: 'rgba(255,150,150,0.8)', fontFamily: 'monospace', letterSpacing: '0.12em' }}>HTML</span>
+                </div>
+                <div style={{ flex: 1, overflow: 'hidden' }}>
+                  <MonacoEditor
+                    height={htmlEditorH - LABEL_H}
+                    language="html"
+                    value={jqueryHtml}
+                    onChange={v => setJqueryHtml(v || '')}
+                    theme="vs-dark"
+                    options={editorOpts}
+                  />
+                </div>
+              </div>
+
+              {/* jQuery / JS editor */}
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                <div style={{ height: LABEL_H, display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', background: '#1e2430', borderBottom: '1px solid rgba(0,180,255,0.12)', flexShrink: 0 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#0af', flexShrink: 0 }} />
+                  <span style={{ fontSize: 9, color: 'rgba(0,175,255,0.8)', fontFamily: 'monospace', letterSpacing: '0.12em' }}>JQUERY</span>
+                  <span style={{ fontSize: 8, color: 'rgba(255,255,255,0.2)', fontFamily: 'monospace' }}>$( function() {'{'} … {'}'} )</span>
+                </div>
+                <div style={{ flex: 1, overflow: 'hidden' }}>
+                  <MonacoEditor
+                    height={jqEditorH - LABEL_H}
+                    language="javascript"
+                    value={editor}
+                    onChange={v => setEditor(v || '')}
+                    theme="vs-dark"
+                    options={editorOpts}
+                  />
+                </div>
+              </div>
             </div>
-            <textarea
-              value={editor}
-              onChange={e => setEditor(e.target.value)}
-              spellCheck={false}
-              onClick={e => e.stopPropagation()}
-              style={{
-                flex: 1,
-                padding: '10px 14px',
-                background: 'transparent',
-                color: '#8ec5ff',
-                fontFamily: 'monospace',
-                fontSize,
-                lineHeight: 1.75,
-                border: 'none',
-                outline: 'none',
-                resize: 'none',
-                tabSize: 2,
-              }}
-              onKeyDown={e => {
-                e.stopPropagation()
-                if (e.key === 'Tab') {
-                  e.preventDefault()
-                  const el = e.currentTarget
-                  const s = el.selectionStart
-                  const en = el.selectionEnd
-                  const val = el.value
-                  setEditor(val.slice(0, s) + '  ' + val.slice(en))
-                  requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = s + 2 })
-                }
-                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run() }
-              }}
-            />
-            <div style={{ padding: '3px 12px', borderTop: '1px solid rgba(0,245,255,0.04)' }}>
-              <span className="mono" style={{ fontSize: 8, color: 'rgba(255,255,255,0.12)' }}>
-                Ctrl+↵ exécuter · Tab indenter
-              </span>
+
+            {/* Right column: live preview */}
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <div style={{ height: LABEL_H, display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px', background: '#252526', borderBottom: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
+                <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#4ec9b0', flexShrink: 0 }} />
+                <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.35)', fontFamily: 'monospace', letterSpacing: '0.12em', flex: 1 }}>APERÇU</span>
+                <span style={{ fontSize: 8, color: 'rgba(0,245,255,0.35)', fontFamily: 'monospace' }}>● live</span>
+                <button
+                  onClick={e => { e.stopPropagation(); run() }}
+                  title="Actualiser l'aperçu"
+                  style={refreshBtnStyle}
+                >↺</button>
+              </div>
+              <iframe
+                ref={htmlIframeRef}
+                sandbox="allow-scripts"
+                style={{ flex: 1, border: 'none', background: '#fff' }}
+                title="jquery-preview"
+              />
             </div>
           </div>
+        ) : (
+          /* ── JS / HTML: [Monaco editor] | [Console / Preview] ── */
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', height: PANEL_H }}>
 
-          {/* Right — output / preview */}
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <div style={{ padding: '4px 12px', borderBottom: '1px solid rgba(0,245,255,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span className="mono" style={{ fontSize: 9, color: 'rgba(255,255,255,0.22)' }}>
-                {isHTML ? 'APERÇU' : 'SORTIE'}
-              </span>
-              {!isHTML && lines.length > 0 && (
-                <button onClick={e => { e.stopPropagation(); setLines([]) }} style={btnStyle(false)}>
-                  CLEAR
-                </button>
+            {/* Left: Monaco editor */}
+            <div style={{ display: 'flex', flexDirection: 'column', borderRight: '1px solid rgba(255,255,255,0.07)', overflow: 'hidden' }}>
+              <div style={{ height: LABEL_H, display: 'flex', alignItems: 'center', padding: '0 12px', background: '#252526', borderBottom: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
+                <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)', fontFamily: 'monospace' }}>
+                  {filename || `script.${lang}`}
+                </span>
+              </div>
+              <div style={{ flex: 1, overflow: 'hidden' }}>
+                <MonacoEditor
+                  height={PANEL_H - LABEL_H}
+                  language={monacoLang(lang, isHTML)}
+                  value={editor}
+                  onChange={v => setEditor(v || '')}
+                  theme="vs-dark"
+                  options={editorOpts}
+                />
+              </div>
+            </div>
+
+            {/* Right: console or preview */}
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <div style={{ height: LABEL_H, display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px', background: '#252526', borderBottom: '1px solid rgba(255,255,255,0.06)', flexShrink: 0 }}>
+                <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)', fontFamily: 'monospace', flex: 1 }}>
+                  {isHTML ? 'APERÇU' : 'SORTIE'}
+                </span>
+                {isHTML && (
+                  <button onClick={e => { e.stopPropagation(); run() }} title="Actualiser l'aperçu" style={refreshBtnStyle}>↺</button>
+                )}
+                {!isHTML && lines.length > 0 && (
+                  <button onClick={e => { e.stopPropagation(); setLines([]) }} style={btnStyle(false)}>CLEAR</button>
+                )}
+              </div>
+              {isHTML ? (
+                <iframe ref={htmlIframeRef} sandbox="allow-scripts" style={{ flex: 1, border: 'none', background: '#fff' }} title="html-preview" />
+              ) : (
+                <div ref={termRef} style={{ flex: 1, overflowY: 'auto', padding: '10px 14px', fontFamily: 'monospace', fontSize: compact ? 11 : 13, lineHeight: 1.8, background: '#1e1e1e' }}>
+                  {lines.length === 0 && !busy
+                    ? <span style={{ color: 'rgba(255,255,255,0.12)' }}>{'// ▶ RUN pour exécuter'}</span>
+                    : lines.map(l => (
+                      <div key={l.id} style={{ display: 'flex', gap: 8 }}>
+                        <span style={{ color: 'rgba(255,255,255,0.2)', flexShrink: 0 }}>›</span>
+                        <span style={{ color: LOG_COLOR[l.level] || LOG_COLOR.log, wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{l.text}</span>
+                      </div>
+                    ))
+                  }
+                  {busy && <span style={{ color: 'rgba(0,245,255,0.4)' }}>{'// exécution···'}</span>}
+                </div>
               )}
             </div>
-            {isHTML ? (
-              <iframe ref={htmlIframeRef} sandbox="allow-scripts" style={{ flex: 1, border: 'none', background: '#fff' }} title="html-preview" />
-            ) : (
-              <div ref={termRef} style={{ flex: 1, overflowY: 'auto', padding: '10px 14px', fontFamily: 'monospace', fontSize, lineHeight: 1.8 }}>
-                {lines.length === 0 && !busy
-                  ? <span style={{ color: 'rgba(255,255,255,0.12)' }}>{'// ▶ RUN pour exécuter le code'}</span>
-                  : lines.map(l => (
-                    <div key={l.id} style={{ display: 'flex', gap: 8 }}>
-                      <span style={{ color: 'rgba(255,255,255,0.2)', flexShrink: 0 }}>›</span>
-                      <span style={{ color: LOG_COLOR[l.level] || LOG_COLOR.log, wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{l.text}</span>
-                    </div>
-                  ))
-                }
-                {busy && <span style={{ color: 'rgba(0,245,255,0.4)' }}>{'// exécution···'}</span>}
-              </div>
-            )}
           </div>
-        </div>
+        )
       )}
 
-      {!isHTML && (
+      {/* Hidden JS runner iframe */}
+      {!isJQuery && !isHTML && (
         <iframe ref={jsIframeRef} sandbox="allow-scripts" style={{ display: 'none', width: 0, height: 0 }} title="js-runner" />
       )}
     </div>
   )
+}
+
+// ── Style helpers ────────────────────────────────────────────────────────────
+
+const refreshBtnStyle: React.CSSProperties = {
+  fontSize: 14,
+  lineHeight: 1,
+  padding: '0 5px',
+  background: 'none',
+  border: '1px solid rgba(255,255,255,0.1)',
+  color: 'rgba(255,255,255,0.45)',
+  cursor: 'pointer',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  height: 18,
+  transition: 'color 0.15s',
 }
 
 function btnStyle(primary: boolean, busy = false) {
@@ -237,11 +417,11 @@ function btnStyle(primary: boolean, busy = false) {
     fontFamily: 'monospace',
     letterSpacing: '0.1em',
     padding: '3px 9px',
-    border: `1px solid ${primary ? 'rgba(0,245,255,0.35)' : 'rgba(255,255,255,0.1)'}`,
-    background: primary ? 'rgba(0,245,255,0.07)' : 'transparent',
+    border: `1px solid ${primary ? 'rgba(0,245,255,0.4)' : 'rgba(255,255,255,0.12)'}`,
+    background: primary ? 'rgba(0,245,255,0.08)' : 'transparent',
     color: primary
       ? busy ? 'rgba(0,245,255,0.3)' : 'rgba(0,245,255,0.9)'
-      : 'rgba(255,255,255,0.3)',
+      : 'rgba(255,255,255,0.35)',
     cursor: primary && busy ? 'default' : 'pointer',
   } as React.CSSProperties
 }
@@ -252,9 +432,9 @@ function toggleStyle(open: boolean) {
     fontFamily: 'monospace',
     letterSpacing: '0.1em',
     padding: '3px 9px',
-    border: `1px solid ${open ? 'rgba(0,245,255,0.25)' : 'rgba(0,245,255,0.15)'}`,
+    border: `1px solid ${open ? 'rgba(0,245,255,0.3)' : 'rgba(0,245,255,0.15)'}`,
     background: 'transparent',
-    color: open ? 'rgba(0,245,255,0.65)' : 'rgba(0,245,255,0.35)',
+    color: open ? 'rgba(0,245,255,0.7)' : 'rgba(0,245,255,0.4)',
     cursor: 'pointer',
   } as React.CSSProperties
 }

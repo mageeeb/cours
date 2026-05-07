@@ -111,110 +111,140 @@ function StudentSlideRenderer({ slide }: { slide: Slide }) {
     const s = new Set(prev); s.has(i) ? s.delete(i) : s.add(i); return s
   })
 
-  if (slide.type === 'title') return (
-    <div className="max-w-3xl">
-      {c.overline && <div className="mono text-xs tracking-widest mb-5" style={{ color: 'var(--magenta)' }}>// {c.overline}</div>}
-      <h1 className="font-extrabold tracking-tight mb-8" style={{ fontSize: 'clamp(2.5rem,5vw,4.5rem)', lineHeight: 0.95, color: 'var(--cyan)' }}>{slide.title}</h1>
-      {c.subtitle && <p className="text-lg leading-relaxed mb-8" style={{ color: 'var(--muted)' }}>{c.subtitle}</p>}
-      {c.meta && <div className="flex gap-8">{c.meta.map((m, i) => (
-        <div key={i}><div className="mono text-xs mb-1" style={{ color: 'var(--muted)' }}>{m.label}</div><div className="font-bold">{m.value}</div></div>
-      ))}</div>}
-    </div>
-  )
+  // Determine side code panel source
+  const sideCode = slide.type === 'code' ? (c.code || '') : (c.sideCode || '')
+  const sideLang = slide.type === 'code' ? (c.language || 'javascript') : (c.sideLanguage || 'javascript')
+  const hasSide = !!sideCode
 
-  if (slide.type === 'concept') return (
-    <div className="max-w-3xl">
-      <div className="mono text-xs tracking-widest mb-3" style={{ color: 'var(--yellow)' }}>// Concept</div>
-      <h2 className="text-3xl font-extrabold mb-6" style={{ color: 'var(--yellow)' }}>{slide.title}</h2>
-      {c.body && <p className="text-base leading-loose mb-8" style={{ color: '#c0c0d8' }}>{c.body}</p>}
-      {c.points && <div className="flex flex-col gap-3">{c.points.map((p, i) => (
-        <div key={i} className="flex gap-4 p-4 border" style={{ borderColor: 'var(--border)', background: 'var(--glass)' }}>
-          <span className="text-xl">{p.icon}</span>
-          <div><div className="font-bold mb-1">{p.title}</div><div className="text-sm" style={{ color: 'var(--muted)' }}>{p.desc}</div></div>
-        </div>
-      ))}</div>}
-    </div>
-  )
+  // Build main slide content (code slides exclude the runner — it goes on the side)
+  let main: React.ReactNode
 
-  if (slide.type === 'code') return (
-    <div style={{ width: '100%', maxWidth: 1100 }}>
-      <div className="mono text-xs tracking-widest mb-2" style={{ color: 'var(--cyan)' }}>// CODE</div>
-      <h2 className="text-2xl font-extrabold mb-5" style={{ color: 'var(--cyan)' }}>{slide.title}</h2>
-      {c.code ? (
-        <>
-          <div style={{ border: '1px solid rgba(0,245,255,0.15)', background: 'rgba(0,10,20,0.8)', marginBottom: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderBottom: '1px solid rgba(0,245,255,0.08)', background: 'rgba(0,245,255,0.03)' }}>
-              <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#ff5f57' }} />
-              <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#febc2e' }} />
-              <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#28c840' }} />
-              <span className="mono" style={{ fontSize: 11, color: 'rgba(0,245,255,0.4)', marginLeft: 8 }}>{c.filename || 'code'}</span>
+  if (slide.type === 'title') {
+    main = (
+      <div className="max-w-3xl">
+        {c.overline && <div className="mono text-xs tracking-widest mb-5" style={{ color: 'var(--magenta)' }}>// {c.overline}</div>}
+        <h1 className="font-extrabold tracking-tight mb-8" style={{ fontSize: 'clamp(2.5rem,5vw,4.5rem)', lineHeight: 0.95, color: 'var(--cyan)' }}>{slide.title}</h1>
+        {c.subtitle && <p className="text-lg leading-relaxed mb-8" style={{ color: 'var(--muted)' }}>{c.subtitle}</p>}
+        {c.meta && <div className="flex gap-8">{c.meta.map((m, i) => (
+          <div key={i}><div className="mono text-xs mb-1" style={{ color: 'var(--muted)' }}>{m.label}</div><div className="font-bold">{m.value}</div></div>
+        ))}</div>}
+      </div>
+    )
+  } else if (slide.type === 'concept') {
+    main = (
+      <div className="max-w-3xl">
+        <div className="mono text-xs tracking-widest mb-3" style={{ color: 'var(--yellow)' }}>// Concept</div>
+        <h2 className="text-3xl font-extrabold mb-6" style={{ color: 'var(--yellow)' }}>{slide.title}</h2>
+        {c.body && <p className="text-base leading-loose mb-8" style={{ color: '#c0c0d8' }}>{c.body}</p>}
+        {c.points && <div className="flex flex-col gap-3">{c.points.map((p, i) => (
+          <div key={i} className="flex gap-4 p-4 border" style={{ borderColor: 'var(--border)', background: 'var(--glass)' }}>
+            <span className="text-xl">{p.icon}</span>
+            <div><div className="font-bold mb-1">{p.title}</div><div className="text-sm" style={{ color: 'var(--muted)' }}>{p.desc}</div></div>
+          </div>
+        ))}</div>}
+      </div>
+    )
+  } else if (slide.type === 'code') {
+    main = (
+      <div style={{ width: '100%' }}>
+        <div className="mono text-xs tracking-widest mb-2" style={{ color: 'var(--cyan)' }}>// CODE</div>
+        <h2 className="text-2xl font-extrabold mb-5" style={{ color: 'var(--cyan)' }}>{slide.title}</h2>
+        {c.code ? (
+          <>
+            <div style={{ border: '1px solid rgba(0,245,255,0.15)', background: 'rgba(0,10,20,0.8)', marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderBottom: '1px solid rgba(0,245,255,0.08)', background: 'rgba(0,245,255,0.03)' }}>
+                <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#ff5f57' }} />
+                <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#febc2e' }} />
+                <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#28c840' }} />
+                <span className="mono" style={{ fontSize: 11, color: 'rgba(0,245,255,0.4)', marginLeft: 8 }}>{c.filename || 'code'}</span>
+              </div>
+              <pre style={{ padding: '20px 24px', fontSize: '0.875rem', lineHeight: 1.8, color: '#b0d4ff', overflowX: 'auto', margin: 0, fontFamily: 'monospace' }}>
+                <CodeHighlight code={c.code} language={c.language || 'javascript'} />
+              </pre>
             </div>
-            <pre style={{ padding: '20px 24px', fontSize: '0.875rem', lineHeight: 1.8, color: '#b0d4ff', overflowX: 'auto', margin: 0, fontFamily: 'monospace' }}>
-              <CodeHighlight code={c.code} language={c.language || 'javascript'} />
-            </pre>
-          </div>
-          {c.note && <p className="mb-4 text-sm border-l-2 pl-3" style={{ borderColor: 'var(--cyan)', color: 'rgba(0,245,255,0.7)' }}>💡 {c.note}</p>}
-          <CodeRunner code={c.code} language={c.language || 'javascript'} filename={c.filename} variant="default" />
-        </>
-      ) : (
-        <p className="text-sm" style={{ color: 'var(--muted)' }}>Aucun code disponible.</p>
-      )}
-    </div>
-  )
-
-  if (slide.type === 'exercise') return (
-    <div className="max-w-2xl">
-      <div className="mono text-xs tracking-widest mb-3" style={{ color: 'var(--magenta)' }}>// Exercice</div>
-      <h2 className="text-2xl font-extrabold mb-4" style={{ color: 'var(--magenta)' }}>{slide.title}</h2>
-      <div className="flex gap-3 mb-6">
-        {c.level && <span className="mono text-xs px-3 py-1 border" style={{ borderColor: 'var(--magenta)', color: 'var(--magenta)' }}>{c.level}</span>}
-        {c.duration && <span className="mono text-xs self-center" style={{ color: 'var(--muted)' }}>⏱ {c.duration}</span>}
+            {c.note && <p className="mb-4 text-sm border-l-2 pl-3" style={{ borderColor: 'var(--cyan)', color: 'rgba(0,245,255,0.7)' }}>💡 {c.note}</p>}
+          </>
+        ) : (
+          <p className="text-sm" style={{ color: 'var(--muted)' }}>Aucun code disponible.</p>
+        )}
       </div>
-      {c.steps && <div className="flex flex-col gap-2">{c.steps.map((step, i) => (
-        <button key={i} onClick={() => toggle(i)}
-          className="flex items-center gap-4 p-3 border text-left transition-all"
-          style={checked.has(i) ? { borderColor: 'rgba(245,230,66,0.3)', background: 'rgba(245,230,66,0.05)' } : { borderColor: 'rgba(255,45,155,0.15)', background: 'rgba(255,45,155,0.03)' }}>
-          <div className="w-6 h-6 border flex items-center justify-center flex-shrink-0 transition-all"
-            style={checked.has(i) ? { borderColor: 'var(--yellow)', background: 'var(--yellow)' } : { borderColor: 'rgba(255,45,155,0.4)' }}>
-            {checked.has(i) && <span style={{ fontSize: 10, color: '#0a0a0f', fontWeight: 'bold' }}>✓</span>}
-          </div>
-          <span className="text-sm" style={{ textDecoration: checked.has(i) ? 'line-through' : 'none', color: checked.has(i) ? 'var(--muted)' : 'var(--text)' }}>{step}</span>
-        </button>
-      ))}</div>}
-      {c.tip && <p className="mt-5 text-sm border-l-2 pl-3" style={{ borderColor: 'var(--magenta)', color: '#a080a0' }} dangerouslySetInnerHTML={{ __html: `💡 ${c.tip}` }} />}
-    </div>
-  )
-
-  if (slide.type === 'resource') return (
-    <div className="max-w-3xl">
-      <div className="mono text-xs tracking-widest mb-3" style={{ color: 'var(--muted)' }}>// Ressources</div>
-      <h2 className="text-2xl font-extrabold mb-6">{slide.title}</h2>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {c.resources?.map((r, i) => (
-          <a key={i} href={r.url} target="_blank" rel="noopener"
-            className="flex flex-col p-4 border transition-all"
-            style={{ borderColor: 'var(--border)', background: 'var(--glass)' }}
-            onMouseEnter={e => (e.currentTarget.style.borderColor = 'var(--yellow)')}
-            onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--border)')}>
-            <span className="mono text-xs mb-2" style={{ color: 'var(--muted)' }}>{r.type}</span>
-            <span className="font-bold mb-1">{r.title}</span>
-            <span className="text-xs mb-3" style={{ color: 'var(--muted)' }}>{r.desc}</span>
-            <span className="mono text-xs" style={{ color: 'var(--yellow)' }}>{r.url.replace('https://', '')} →</span>
-          </a>
-        ))}
+    )
+  } else if (slide.type === 'exercise') {
+    main = (
+      <div className="max-w-2xl">
+        <div className="mono text-xs tracking-widest mb-3" style={{ color: 'var(--magenta)' }}>// Exercice</div>
+        <h2 className="text-2xl font-extrabold mb-4" style={{ color: 'var(--magenta)' }}>{slide.title}</h2>
+        <div className="flex gap-3 mb-6">
+          {c.level && <span className="mono text-xs px-3 py-1 border" style={{ borderColor: 'var(--magenta)', color: 'var(--magenta)' }}>{c.level}</span>}
+          {c.duration && <span className="mono text-xs self-center" style={{ color: 'var(--muted)' }}>⏱ {c.duration}</span>}
+        </div>
+        {c.steps && <div className="flex flex-col gap-2">{c.steps.map((step, i) => (
+          <button key={i} onClick={() => toggle(i)}
+            className="flex items-center gap-4 p-3 border text-left transition-all"
+            style={checked.has(i) ? { borderColor: 'rgba(245,230,66,0.3)', background: 'rgba(245,230,66,0.05)' } : { borderColor: 'rgba(255,45,155,0.15)', background: 'rgba(255,45,155,0.03)' }}>
+            <div className="w-6 h-6 border flex items-center justify-center flex-shrink-0 transition-all"
+              style={checked.has(i) ? { borderColor: 'var(--yellow)', background: 'var(--yellow)' } : { borderColor: 'rgba(255,45,155,0.4)' }}>
+              {checked.has(i) && <span style={{ fontSize: 10, color: '#0a0a0f', fontWeight: 'bold' }}>✓</span>}
+            </div>
+            <span className="text-sm" style={{ textDecoration: checked.has(i) ? 'line-through' : 'none', color: checked.has(i) ? 'var(--muted)' : 'var(--text)' }}>{step}</span>
+          </button>
+        ))}</div>}
+        {c.tip && <p className="mt-5 text-sm border-l-2 pl-3" style={{ borderColor: 'var(--magenta)', color: '#a080a0' }} dangerouslySetInnerHTML={{ __html: `💡 ${c.tip}` }} />}
       </div>
-    </div>
-  )
+    )
+  } else if (slide.type === 'resource') {
+    main = (
+      <div className="max-w-3xl">
+        <div className="mono text-xs tracking-widest mb-3" style={{ color: 'var(--muted)' }}>// Ressources</div>
+        <h2 className="text-2xl font-extrabold mb-6">{slide.title}</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {c.resources?.map((r, i) => (
+            <a key={i} href={r.url} target="_blank" rel="noopener"
+              className="flex flex-col p-4 border transition-all"
+              style={{ borderColor: 'var(--border)', background: 'var(--glass)' }}
+              onMouseEnter={e => (e.currentTarget.style.borderColor = 'var(--yellow)')}
+              onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--border)')}>
+              <span className="mono text-xs mb-2" style={{ color: 'var(--muted)' }}>{r.type}</span>
+              <span className="font-bold mb-1">{r.title}</span>
+              <span className="text-xs mb-3" style={{ color: 'var(--muted)' }}>{r.desc}</span>
+              <span className="mono text-xs" style={{ color: 'var(--yellow)' }}>{r.url.replace('https://', '')} →</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    )
+  } else if (slide.type === 'quote') {
+    main = (
+      <div className="max-w-2xl flex flex-col justify-center py-12">
+        <div className="text-6xl mb-6" style={{ color: 'var(--yellow)', opacity: 0.2 }}>"</div>
+        <p className="text-2xl leading-relaxed italic mb-6" style={{ color: 'var(--text)' }}>{c.quote}</p>
+        {c.author && <p className="mono text-sm" style={{ color: 'var(--muted)' }}>— {c.author}</p>}
+      </div>
+    )
+  } else {
+    main = <div style={{ color: 'var(--muted)' }}>Type: {slide.type}</div>
+  }
 
-  if (slide.type === 'quote') return (
-    <div className="max-w-2xl flex flex-col justify-center py-12">
-      <div className="text-6xl mb-6" style={{ color: 'var(--yellow)', opacity: 0.2 }}>"</div>
-      <p className="text-2xl leading-relaxed italic mb-6" style={{ color: 'var(--text)' }}>{c.quote}</p>
-      {c.author && <p className="mono text-sm" style={{ color: 'var(--muted)' }}>— {c.author}</p>}
-    </div>
-  )
+  if (hasSide) {
+    return (
+      <div style={{ display: 'flex', gap: 16, width: '100%', maxWidth: 1600, alignItems: 'flex-start' }}>
+        {/* Slide content — compact on the left */}
+        <div style={{ flex: '1 1 0', minWidth: 0, maxWidth: '36%' }}>{main}</div>
+        {/* IDE — dominant, takes 62% */}
+        <div style={{ flex: '0 0 62%' }}>
+          <CodeRunner
+            code={sideCode}
+            language={sideLang}
+            filename={slide.type === 'code' ? c.filename : undefined}
+            htmlTemplate={c.sideHtml}
+            variant="inline"
+          />
+        </div>
+      </div>
+    )
+  }
 
-  return <div style={{ color: 'var(--muted)' }}>Type: {slide.type}</div>
+  return <>{main}</>
 }
 
 function CodeHighlight({ code, language }: { code: string; language: string }) {

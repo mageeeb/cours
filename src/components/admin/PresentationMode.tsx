@@ -243,104 +243,99 @@ function SlideRenderer({ slide, revealCount, checkedSteps, setCheckedSteps }: {
 }) {
   const c = slide.content
 
-  if (slide.type === 'title') return (
-    <div style={{ maxWidth: 900, width: '100%', overflow: 'hidden' }}>
-      {c.overline && (
-        <div className="mono" style={{ fontSize: 'clamp(10px,1.2vw,14px)', letterSpacing: '0.3em', color: 'var(--magenta)', marginBottom: '2vw', ...anim(0, 'fadeDown') }}>
-          // {c.overline}
-        </div>
-      )}
-      <h1 style={{ fontSize: 'clamp(2.2rem,5.5vw,5.5rem)', fontWeight: 900, lineHeight: 1.05, letterSpacing: '-0.02em', marginBottom: '3vw', wordBreak: 'break-word', overflowWrap: 'break-word', ...anim(100) }}>
-        {slide.title.split(' ').map((word, i) => (
-          <span key={i} style={{ display: 'inline-block', marginRight: '0.25em', color: i % 2 === 0 ? 'var(--yellow)' : '#fff', animation: `fadeUp 0.6s cubic-bezier(0.22,1,0.36,1) ${150 + i * 60}ms both` }}>{word}</span>
-        ))}
-      </h1>
-      {c.subtitle && <p style={{ fontSize: 'clamp(1rem,2.5vw,1.5rem)', color: 'rgba(255,255,255,0.5)', maxWidth: 600, lineHeight: 1.5, ...anim(400) }}>{c.subtitle}</p>}
-      {c.meta && (
-        <div style={{ display: 'flex', gap: '3vw', marginTop: '4vw' }}>
-          {c.meta.map((m, i) => (
-            <div key={i} style={{ ...anim(500 + i * 100) }}>
-              <div className="mono" style={{ fontSize: 10, letterSpacing: '0.2em', color: 'rgba(255,255,255,0.3)', marginBottom: 6 }}>{m.label.toUpperCase()}</div>
-              <div style={{ fontWeight: 700, fontSize: 'clamp(0.9rem,1.5vw,1.1rem)', color: 'var(--yellow)' }}>{m.value}</div>
-            </div>
-          ))}
-        </div>
-      )}
-      {/* Decorative line */}
-      <div style={{ position: 'absolute', right: 0, top: '20%', width: 3, height: '60%', background: 'linear-gradient(180deg, transparent, var(--yellow), transparent)', opacity: 0.3 }} />
-    </div>
-  )
+  // Determine side code panel source
+  const sideCode = slide.type === 'code' ? (c.code || '') : (c.sideCode || '')
+  const sideLang = slide.type === 'code' ? (c.language || 'javascript') : (c.sideLanguage || 'javascript')
+  const hasSide = !!sideCode
 
-  if (slide.type === 'concept') return (
-    <div style={{ maxWidth: 1000, width: '100%' }}>
-      <div className="mono" style={{ fontSize: 11, letterSpacing: '0.3em', color: 'var(--yellow)', marginBottom: '1.5vw', opacity: 0.6, ...anim(0, 'fadeDown') }}>// CONCEPT</div>
-      <h2 style={{ fontSize: 'clamp(1.6rem,3.5vw,3rem)', fontWeight: 900, color: '#fff', marginBottom: '2.5vw', lineHeight: 1.15, wordBreak: 'break-word', ...anim(80) }}>
-        <span style={{ color: 'var(--yellow)' }}>{slide.title}</span>
-      </h2>
-      {c.body && <p style={{ fontSize: 'clamp(1rem,2vw,1.3rem)', color: 'rgba(192,192,216,0.9)', maxWidth: 700, lineHeight: 1.7, marginBottom: '3vw', ...anim(160) }}>{c.body}</p>}
-      {c.points && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1vw', maxWidth: 900 }}>
-          {c.points.map((p, i) => (
-            <div key={i} style={{
-              display: 'flex', gap: 16, padding: '1.2vw 1.5vw',
-              border: `1px solid ${i < revealCount ? 'rgba(245,230,66,0.25)' : 'rgba(255,255,255,0.05)'}`,
-              background: i < revealCount ? 'rgba(245,230,66,0.04)' : 'rgba(255,255,255,0.02)',
-              transition: 'all 0.4s cubic-bezier(0.22,1,0.36,1)',
-              opacity: i < revealCount ? 1 : 0.35,
-              transform: i < revealCount ? 'translateX(0)' : 'translateX(-6px)',
-              filter: i < revealCount ? 'none' : 'blur(1px)',
-            }}>
-              <span style={{ fontSize: 'clamp(1.2rem,2.5vw,1.8rem)', flexShrink: 0, filter: i < revealCount ? 'none' : 'grayscale(1)' }}>{resolveIcon(p.icon)}</span>
-              <div>
-                <div style={{ fontWeight: 700, marginBottom: 4, fontSize: 'clamp(0.85rem,1.5vw,1rem)', color: i < revealCount ? '#fff' : 'rgba(255,255,255,0.3)' }}>{p.title}</div>
-                <div style={{ fontSize: 'clamp(0.75rem,1.2vw,0.875rem)', color: i < revealCount ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.15)', lineHeight: 1.5 }}>{p.desc}</div>
+  // Build main slide content (code slides exclude the runner — it goes on the side)
+  let main: React.ReactNode
+
+  if (slide.type === 'title') {
+    main = (
+      <div style={{ maxWidth: hasSide ? '100%' : 900, width: '100%', overflow: 'hidden' }}>
+        {c.overline && (
+          <div className="mono" style={{ fontSize: 'clamp(10px,1.2vw,14px)', letterSpacing: '0.3em', color: 'var(--magenta)', marginBottom: '2vw', ...anim(0, 'fadeDown') }}>
+            // {c.overline}
+          </div>
+        )}
+        <h1 style={{ fontSize: 'clamp(2.2rem,5.5vw,5.5rem)', fontWeight: 900, lineHeight: 1.05, letterSpacing: '-0.02em', marginBottom: '3vw', wordBreak: 'break-word', overflowWrap: 'break-word', ...anim(100) }}>
+          {slide.title.split(' ').map((word, i) => (
+            <span key={i} style={{ display: 'inline-block', marginRight: '0.25em', color: i % 2 === 0 ? 'var(--yellow)' : '#fff', animation: `fadeUp 0.6s cubic-bezier(0.22,1,0.36,1) ${150 + i * 60}ms both` }}>{word}</span>
+          ))}
+        </h1>
+        {c.subtitle && <p style={{ fontSize: 'clamp(1rem,2.5vw,1.5rem)', color: 'rgba(255,255,255,0.5)', maxWidth: 600, lineHeight: 1.5, ...anim(400) }}>{c.subtitle}</p>}
+        {c.meta && (
+          <div style={{ display: 'flex', gap: '3vw', marginTop: '4vw' }}>
+            {c.meta.map((m, i) => (
+              <div key={i} style={{ ...anim(500 + i * 100) }}>
+                <div className="mono" style={{ fontSize: 10, letterSpacing: '0.2em', color: 'rgba(255,255,255,0.3)', marginBottom: 6 }}>{m.label.toUpperCase()}</div>
+                <div style={{ fontWeight: 700, fontSize: 'clamp(0.9rem,1.5vw,1.1rem)', color: 'var(--yellow)' }}>{m.value}</div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-
-  if (slide.type === 'code') return (
-    <div style={{ maxWidth: 1100, width: '100%' }}>
-      <div className="mono" style={{ fontSize: 11, letterSpacing: '0.3em', color: 'var(--cyan)', marginBottom: '1.2vw', opacity: 0.6, ...anim(0, 'fadeDown') }}>// CODE</div>
-      <h2 style={{ fontSize: 'clamp(1.4rem,3vw,2.5rem)', fontWeight: 900, color: 'var(--cyan)', marginBottom: '1.5vw', wordBreak: 'break-word', ...anim(80) }}>{slide.title}</h2>
-      {/* Code block — lecture */}
-      <div style={{ border: '1px solid rgba(0,245,255,0.15)', background: 'rgba(0,10,20,0.8)', ...anim(160) }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderBottom: '1px solid rgba(0,245,255,0.08)', background: 'rgba(0,245,255,0.03)' }}>
-          <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#ff5f57' }} />
-          <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#febc2e' }} />
-          <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#28c840' }} />
-          <span className="mono" style={{ fontSize: 11, color: 'rgba(0,245,255,0.4)', marginLeft: 8 }}>{c.filename || 'code'}</span>
-        </div>
-        <pre style={{ padding: 'clamp(12px,1.5vw,24px)', fontSize: 'clamp(0.7rem,1.3vw,0.9rem)', lineHeight: 1.8, color: '#b0d4ff', overflowX: 'auto', margin: 0, fontFamily: 'monospace' }}>
-          <CodeHighlight code={c.code || ''} language={c.language || 'javascript'} />
-        </pre>
+            ))}
+          </div>
+        )}
+        {!hasSide && <div style={{ position: 'absolute', right: 0, top: '20%', width: 3, height: '60%', background: 'linear-gradient(180deg, transparent, var(--yellow), transparent)', opacity: 0.3 }} />}
       </div>
-      {c.note && (
-        <p style={{ marginTop: '1vw', fontSize: 'clamp(0.75rem,1.3vw,0.95rem)', borderLeft: '2px solid var(--cyan)', paddingLeft: 14, color: 'rgba(0,245,255,0.6)', ...anim(320) }}>
-          💡 {c.note}
-        </p>
-      )}
-      {/* Terminal compact — le formateur peut démo en live */}
-      {c.code && (
-        <div style={{ ...anim(400) }}>
-          <CodeRunner
-            code={c.code}
-            language={c.language || 'javascript'}
-            filename={c.filename}
-            variant="compact"
-          />
+    )
+  } else if (slide.type === 'concept') {
+    main = (
+      <div style={{ maxWidth: hasSide ? '100%' : 1000, width: '100%' }}>
+        <div className="mono" style={{ fontSize: 11, letterSpacing: '0.3em', color: 'var(--yellow)', marginBottom: '1.5vw', opacity: 0.6, ...anim(0, 'fadeDown') }}>// CONCEPT</div>
+        <h2 style={{ fontSize: 'clamp(1.6rem,3.5vw,3rem)', fontWeight: 900, color: '#fff', marginBottom: '2.5vw', lineHeight: 1.15, wordBreak: 'break-word', ...anim(80) }}>
+          <span style={{ color: 'var(--yellow)' }}>{slide.title}</span>
+        </h2>
+        {c.body && <p style={{ fontSize: 'clamp(1rem,2vw,1.3rem)', color: 'rgba(192,192,216,0.9)', maxWidth: 700, lineHeight: 1.7, marginBottom: '3vw', ...anim(160) }}>{c.body}</p>}
+        {c.points && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1vw', maxWidth: hasSide ? '100%' : 900 }}>
+            {c.points.map((p, i) => (
+              <div key={i} style={{
+                display: 'flex', gap: 16, padding: '1.2vw 1.5vw',
+                border: `1px solid ${i < revealCount ? 'rgba(245,230,66,0.25)' : 'rgba(255,255,255,0.05)'}`,
+                background: i < revealCount ? 'rgba(245,230,66,0.04)' : 'rgba(255,255,255,0.02)',
+                transition: 'all 0.4s cubic-bezier(0.22,1,0.36,1)',
+                opacity: i < revealCount ? 1 : 0.35,
+                transform: i < revealCount ? 'translateX(0)' : 'translateX(-6px)',
+                filter: i < revealCount ? 'none' : 'blur(1px)',
+              }}>
+                <span style={{ fontSize: 'clamp(1.2rem,2.5vw,1.8rem)', flexShrink: 0, filter: i < revealCount ? 'none' : 'grayscale(1)' }}>{resolveIcon(p.icon)}</span>
+                <div>
+                  <div style={{ fontWeight: 700, marginBottom: 4, fontSize: 'clamp(0.85rem,1.5vw,1rem)', color: i < revealCount ? '#fff' : 'rgba(255,255,255,0.3)' }}>{p.title}</div>
+                  <div style={{ fontSize: 'clamp(0.75rem,1.2vw,0.875rem)', color: i < revealCount ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.15)', lineHeight: 1.5 }}>{p.desc}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  } else if (slide.type === 'code') {
+    main = (
+      <div style={{ width: '100%' }}>
+        <div className="mono" style={{ fontSize: 11, letterSpacing: '0.3em', color: 'var(--cyan)', marginBottom: '1.2vw', opacity: 0.6, ...anim(0, 'fadeDown') }}>// CODE</div>
+        <h2 style={{ fontSize: 'clamp(1.4rem,3vw,2.5rem)', fontWeight: 900, color: 'var(--cyan)', marginBottom: '1.5vw', wordBreak: 'break-word', ...anim(80) }}>{slide.title}</h2>
+        <div style={{ border: '1px solid rgba(0,245,255,0.15)', background: 'rgba(0,10,20,0.8)', ...anim(160) }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderBottom: '1px solid rgba(0,245,255,0.08)', background: 'rgba(0,245,255,0.03)' }}>
+            <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#ff5f57' }} />
+            <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#febc2e' }} />
+            <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#28c840' }} />
+            <span className="mono" style={{ fontSize: 11, color: 'rgba(0,245,255,0.4)', marginLeft: 8 }}>{c.filename || 'code'}</span>
+          </div>
+          <pre style={{ padding: 'clamp(12px,1.5vw,24px)', fontSize: 'clamp(0.7rem,1.3vw,0.9rem)', lineHeight: 1.8, color: '#b0d4ff', overflowX: 'auto', margin: 0, fontFamily: 'monospace' }}>
+            <CodeHighlight code={c.code || ''} language={c.language || 'javascript'} />
+          </pre>
         </div>
-      )}
-    </div>
-  )
-
-  if (slide.type === 'exercise') {
+        {c.note && (
+          <p style={{ marginTop: '1vw', fontSize: 'clamp(0.75rem,1.3vw,0.95rem)', borderLeft: '2px solid var(--cyan)', paddingLeft: 14, color: 'rgba(0,245,255,0.6)', ...anim(320) }}>
+            💡 {c.note}
+          </p>
+        )}
+      </div>
+    )
+  } else if (slide.type === 'exercise') {
     const steps = c.steps || []
-    return (
-      <div style={{ maxWidth: 800, width: '100%' }}>
+    main = (
+      <div style={{ maxWidth: hasSide ? '100%' : 800, width: '100%' }}>
         <div className="mono" style={{ fontSize: 11, letterSpacing: '0.3em', color: 'var(--magenta)', marginBottom: '1.5vw', opacity: 0.6, ...anim(0, 'fadeDown') }}>// EXERCICE</div>
         <h2 style={{ fontSize: 'clamp(1.4rem,3vw,2.5rem)', fontWeight: 900, color: 'var(--magenta)', marginBottom: '1vw', wordBreak: 'break-word', ...anim(80) }}>{slide.title}</h2>
         <div style={{ display: 'flex', gap: 12, marginBottom: '2.5vw', ...anim(160) }}>
@@ -350,7 +345,6 @@ function SlideRenderer({ slide, revealCount, checkedSteps, setCheckedSteps }: {
             <span className="mono" style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginLeft: 'auto' }}>{checkedSteps.size}/{steps.length} complétés</span>
           )}
         </div>
-        {/* Progress bar for steps */}
         {steps.length > 0 && (
           <div style={{ height: 2, background: 'rgba(255,255,255,0.08)', marginBottom: '2vw', ...anim(200) }}>
             <div style={{ height: '100%', width: `${(checkedSteps.size / steps.length) * 100}%`, background: 'var(--magenta)', transition: 'width 0.4s ease', boxShadow: '0 0 8px var(--magenta)' }} />
@@ -373,36 +367,57 @@ function SlideRenderer({ slide, revealCount, checkedSteps, setCheckedSteps }: {
         {c.tip && <p style={{ marginTop: '2vw', fontSize: 'clamp(0.8rem,1.4vw,0.95rem)', borderLeft: '2px solid var(--magenta)', paddingLeft: 16, color: 'rgba(255,45,155,0.7)', ...anim(400 + steps.length * 80) }}>💡 {c.tip}</p>}
       </div>
     )
+  } else if (slide.type === 'quote') {
+    main = (
+      <div style={{ maxWidth: 800, width: '100%', textAlign: 'center' }}>
+        <div style={{ fontSize: 'clamp(5rem,12vw,10rem)', lineHeight: 0.7, color: 'var(--yellow)', opacity: 0.15, fontFamily: 'Georgia, serif', ...anim(0, 'popIn') }}>"</div>
+        <p style={{ fontSize: 'clamp(1.3rem,3.5vw,2.5rem)', fontWeight: 600, fontStyle: 'italic', lineHeight: 1.5, color: '#fff', marginBottom: '3vw', ...anim(150) }}>{c.quote}</p>
+        {c.author && <p className="mono" style={{ fontSize: 'clamp(0.8rem,1.5vw,1rem)', color: 'rgba(245,230,66,0.5)', letterSpacing: '0.15em', ...anim(300) }}>— {c.author}</p>}
+      </div>
+    )
+  } else if (slide.type === 'resource') {
+    main = (
+      <div style={{ maxWidth: hasSide ? '100%' : 1000, width: '100%' }}>
+        <div className="mono" style={{ fontSize: 11, letterSpacing: '0.3em', color: 'rgba(167,139,250,1)', marginBottom: '1.5vw', opacity: 0.7, ...anim(0, 'fadeDown') }}>// RESSOURCES</div>
+        <h2 style={{ fontSize: 'clamp(1.4rem,3vw,2.5rem)', fontWeight: 900, marginBottom: '2.5vw', color: '#fff', wordBreak: 'break-word', ...anim(80) }}>{slide.title}</h2>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.5vw' }}>
+          {c.resources?.map((r, i) => (
+            <a key={i} href={r.url} target="_blank" rel="noopener" onClick={e => e.stopPropagation()}
+              style={{ display: 'flex', flexDirection: 'column', padding: 'clamp(16px,2vw,24px)', border: '1px solid rgba(167,139,250,0.15)', background: 'rgba(167,139,250,0.04)', textDecoration: 'none', transition: 'all 0.3s ease', ...anim(160 + i * 80) }}
+              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = 'rgba(167,139,250,0.4)'; (e.currentTarget as HTMLElement).style.background = 'rgba(167,139,250,0.08)' }}
+              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = 'rgba(167,139,250,0.15)'; (e.currentTarget as HTMLElement).style.background = 'rgba(167,139,250,0.04)' }}>
+              <span className="mono" style={{ fontSize: 10, color: 'rgba(167,139,250,0.5)', marginBottom: 8, letterSpacing: '0.1em' }}>{r.type?.toUpperCase()}</span>
+              <span style={{ fontWeight: 700, color: '#fff', marginBottom: 6, fontSize: 'clamp(0.9rem,1.5vw,1.05rem)' }}>{r.title}</span>
+              <span style={{ fontSize: 'clamp(0.75rem,1.2vw,0.875rem)', color: 'rgba(255,255,255,0.4)', lineHeight: 1.5 }}>{r.desc}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    )
+  } else {
+    main = <div style={{ color: 'rgba(255,255,255,0.3)' }}>Type inconnu : {slide.type}</div>
   }
 
-  if (slide.type === 'quote') return (
-    <div style={{ maxWidth: 800, width: '100%', textAlign: 'center' }}>
-      <div style={{ fontSize: 'clamp(5rem,12vw,10rem)', lineHeight: 0.7, color: 'var(--yellow)', opacity: 0.15, fontFamily: 'Georgia, serif', ...anim(0, 'popIn') }}>"</div>
-      <p style={{ fontSize: 'clamp(1.3rem,3.5vw,2.5rem)', fontWeight: 600, fontStyle: 'italic', lineHeight: 1.5, color: '#fff', marginBottom: '3vw', ...anim(150) }}>{c.quote}</p>
-      {c.author && <p className="mono" style={{ fontSize: 'clamp(0.8rem,1.5vw,1rem)', color: 'rgba(245,230,66,0.5)', letterSpacing: '0.15em', ...anim(300) }}>— {c.author}</p>}
-    </div>
-  )
-
-  if (slide.type === 'resource') return (
-    <div style={{ maxWidth: 1000, width: '100%' }}>
-      <div className="mono" style={{ fontSize: 11, letterSpacing: '0.3em', color: 'rgba(167,139,250,1)', marginBottom: '1.5vw', opacity: 0.7, ...anim(0, 'fadeDown') }}>// RESSOURCES</div>
-      <h2 style={{ fontSize: 'clamp(1.4rem,3vw,2.5rem)', fontWeight: 900, marginBottom: '2.5vw', color: '#fff', wordBreak: 'break-word', ...anim(80) }}>{slide.title}</h2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.5vw' }}>
-        {c.resources?.map((r, i) => (
-          <a key={i} href={r.url} target="_blank" rel="noopener" onClick={e => e.stopPropagation()}
-            style={{ display: 'flex', flexDirection: 'column', padding: 'clamp(16px,2vw,24px)', border: '1px solid rgba(167,139,250,0.15)', background: 'rgba(167,139,250,0.04)', textDecoration: 'none', transition: 'all 0.3s ease', ...anim(160 + i * 80) }}
-            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = 'rgba(167,139,250,0.4)'; (e.currentTarget as HTMLElement).style.background = 'rgba(167,139,250,0.08)' }}
-            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = 'rgba(167,139,250,0.15)'; (e.currentTarget as HTMLElement).style.background = 'rgba(167,139,250,0.04)' }}>
-            <span className="mono" style={{ fontSize: 10, color: 'rgba(167,139,250,0.5)', marginBottom: 8, letterSpacing: '0.1em' }}>{r.type?.toUpperCase()}</span>
-            <span style={{ fontWeight: 700, color: '#fff', marginBottom: 6, fontSize: 'clamp(0.9rem,1.5vw,1.05rem)' }}>{r.title}</span>
-            <span style={{ fontSize: 'clamp(0.75rem,1.2vw,0.875rem)', color: 'rgba(255,255,255,0.4)', lineHeight: 1.5 }}>{r.desc}</span>
-          </a>
-        ))}
+  if (hasSide) {
+    return (
+      <div style={{ display: 'flex', gap: '1.5vw', width: '100%', alignItems: 'flex-start' }}>
+        {/* Slide content — compact on the left */}
+        <div style={{ flex: '1 1 0', minWidth: 0, maxWidth: '35%' }}>{main}</div>
+        {/* IDE — dominant on the right */}
+        <div style={{ flex: '0 0 63%', ...anim(200) }}>
+          <CodeRunner
+            code={sideCode}
+            language={sideLang}
+            filename={slide.type === 'code' ? c.filename : undefined}
+            htmlTemplate={c.sideHtml}
+            variant="inline"
+          />
+        </div>
       </div>
-    </div>
-  )
+    )
+  }
 
-  return <div style={{ color: 'rgba(255,255,255,0.3)' }}>Type inconnu : {slide.type}</div>
+  return <>{main}</>
 }
 
 function CodeHighlight({ code, language }: { code: string; language: string }) {

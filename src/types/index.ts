@@ -34,6 +34,10 @@ export interface SlideContent {
   // quote slide
   quote?: string
   author?: string
+  // side interactive code panel (any slide type)
+  sideCode?: string
+  sideLanguage?: string
+  sideHtml?: string
 }
 
 export interface Slide {

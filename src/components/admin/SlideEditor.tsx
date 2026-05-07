@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { Slide, SlideContent } from '@/types'
 import { toast } from 'sonner'
@@ -64,6 +64,11 @@ export function SlideEditor({ slide, onChange }: {
         {local.type === 'resource' && <ResourceFields content={local.content} onChange={updateContent} />}
         {local.type === 'quote' && <QuoteFields content={local.content} onChange={updateContent} />}
 
+        {/* Side interactive code panel — not for 'code' slides (they use their own code field) */}
+        {local.type !== 'code' && (
+          <SideCodeSection content={local.content} onChange={updateContent} />
+        )}
+
         {/* Speaker notes */}
         <div className="mt-6 pt-5 border-t" style={{ borderColor: 'var(--border)' }}>
           <label className="mono text-xs tracking-wider block mb-2" style={{ color: 'var(--magenta)' }}>// NOTES FORMATEUR (privé)</label>
@@ -72,6 +77,65 @@ export function SlideEditor({ slide, onChange }: {
             value={local.speaker_notes || ''} onChange={e => update('speaker_notes', e.target.value)} />
         </div>
       </div>
+    </div>
+  )
+}
+
+function SelectField({ value, onChange, options }: {
+  value: string
+  onChange: (v: string) => void
+  options: string[]
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [open])
+
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button
+        type="button"
+        onClick={() => setOpen(v => !v)}
+        className="input-neon rounded-none px-3 py-2 text-sm w-full"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', textAlign: 'left', fontFamily: 'monospace' }}>
+        <span style={{ color: 'var(--cyan)' }}>{value}</span>
+        <span style={{ fontSize: 9, color: 'rgba(0,245,255,0.4)', marginLeft: 8 }}>{open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <div style={{
+          position: 'absolute', top: 'calc(100% + 2px)', left: 0, right: 0, zIndex: 200,
+          background: '#06060f',
+          border: '1px solid rgba(0,245,255,0.2)',
+          boxShadow: '0 12px 40px rgba(0,0,0,0.85)',
+        }}>
+          {options.map(opt => (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => { onChange(opt); setOpen(false) }}
+              style={{
+                display: 'block', width: '100%', textAlign: 'left',
+                padding: '8px 14px', fontSize: '0.8125rem', fontFamily: 'monospace',
+                background: opt === value ? 'rgba(0,245,255,0.07)' : 'transparent',
+                color: opt === value ? 'var(--cyan)' : 'rgba(255,255,255,0.6)',
+                border: 'none', cursor: 'pointer',
+                borderLeft: `2px solid ${opt === value ? 'var(--cyan)' : 'transparent'}`,
+                transition: 'background 0.12s',
+              }}
+              onMouseEnter={e => { if (opt !== value) (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.04)' }}
+              onMouseLeave={e => { if (opt !== value) (e.currentTarget as HTMLElement).style.background = 'transparent' }}>
+              {opt}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -165,11 +229,11 @@ function CodeFields({ content, onChange }: { content: SlideContent; onChange: (k
             onChange={e => onChange('filename', e.target.value)} />
         </Field>
         <Field label="LANGAGE">
-          <select className="input-neon rounded-none px-3 py-2 text-sm w-full"
-            value={content.language || 'javascript'} onChange={e => onChange('language', e.target.value)}>
-            {['javascript', 'typescript', 'html', 'css', 'python', 'bash', 'json', 'sql'].map(l =>
-              <option key={l} value={l}>{l}</option>)}
-          </select>
+          <SelectField
+            value={content.language || 'javascript'}
+            onChange={v => onChange('language', v)}
+            options={['javascript', 'typescript', 'html', 'css', 'python', 'bash', 'json', 'sql']}
+          />
         </Field>
       </div>
       <Field label="CODE">
@@ -191,10 +255,11 @@ function ExerciseFields({ content, onChange }: { content: SlideContent; onChange
     <>
       <div className="grid grid-cols-2 gap-3 mb-4">
         <Field label="NIVEAU">
-          <select className="input-neon rounded-none px-3 py-2 text-sm w-full"
-            value={content.level || 'Intermédiaire'} onChange={e => onChange('level', e.target.value)}>
-            {['Débutant', 'Intermédiaire', 'Avancé'].map(l => <option key={l}>{l}</option>)}
-          </select>
+          <SelectField
+            value={content.level || 'Intermédiaire'}
+            onChange={v => onChange('level', v)}
+            options={['Débutant', 'Intermédiaire', 'Avancé']}
+          />
         </Field>
         <Field label="DURÉE">
           <input className="input-neon rounded-none px-3 py-2 text-sm w-full"
@@ -271,5 +336,58 @@ function QuoteFields({ content, onChange }: { content: SlideContent; onChange: (
           onChange={e => onChange('author', e.target.value)} />
       </Field>
     </>
+  )
+}
+
+function SideCodeSection({ content, onChange }: { content: SlideContent; onChange: (k: keyof SlideContent, v: unknown) => void }) {
+  const hasCode = !!content.sideCode
+  const LANGS = ['jquery', 'javascript', 'typescript', 'html', 'css', 'python', 'bash', 'json', 'sql']
+  const lang = content.sideLanguage || 'jquery'
+  const isJQuery = lang === 'jquery'
+
+  return (
+    <div className="mt-6 pt-5 border-t" style={{ borderColor: 'var(--border)' }}>
+      <div className="flex items-center justify-between mb-3">
+        <label className="mono text-xs tracking-wider" style={{ color: 'var(--cyan)' }}>// CODE INTERACTIF LATÉRAL (optionnel)</label>
+        {hasCode && (
+          <button onClick={() => { onChange('sideCode', ''); onChange('sideLanguage', ''); onChange('sideHtml', '') }}
+            className="mono text-xs" style={{ color: 'var(--magenta)', background: 'none', border: 'none', cursor: 'pointer' }}>
+            Supprimer
+          </button>
+        )}
+      </div>
+      {!hasCode ? (
+        <button
+          onClick={() => onChange('sideCode', '// code jQuery ici\n$("#btn").click(function() {\n  $("#app").text("Bonjour !")\n})')}
+          className="btn-ghost rounded-none px-3 py-2 text-xs flex items-center gap-1 w-full justify-center"
+          style={{ borderStyle: 'dashed', borderColor: 'rgba(0,245,255,0.2)', color: 'rgba(0,245,255,0.45)' }}>
+          <Plus size={10} /> Ajouter un éditeur de code interactif sur le côté
+        </button>
+      ) : (
+        <>
+          <Field label="LANGAGE">
+            <SelectField
+              value={lang}
+              onChange={v => onChange('sideLanguage', v)}
+              options={LANGS}
+            />
+          </Field>
+
+          {isJQuery && (
+            <Field label="HTML DE BASE (structure de la page)">
+              <textarea className="input-neon rounded-none px-4 py-3 text-sm w-full resize-none font-mono" rows={5}
+                placeholder={'<div id="app">\n  <button id="btn">Cliquez !</button>\n  <p id="result"></p>\n</div>'}
+                value={content.sideHtml || ''} onChange={e => onChange('sideHtml', e.target.value)} />
+            </Field>
+          )}
+
+          <Field label={isJQuery ? 'CODE JQUERY' : 'CODE EXEMPLE'}>
+            <textarea className="input-neon rounded-none px-4 py-3 text-sm w-full resize-none font-mono" rows={8}
+              placeholder={isJQuery ? '// S\'exécute dans $(function(){ ... })\n$("#btn").click(function() {\n  ...\n})' : '// Votre code exemple ici...'}
+              value={content.sideCode || ''} onChange={e => onChange('sideCode', e.target.value)} />
+          </Field>
+        </>
+      )}
+    </div>
   )
 }
