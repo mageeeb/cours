@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { BookOpen, Users, Eye, TrendingUp, Plus, ArrowRight } from 'lucide-react'
+import { BookOpen, Users, Eye, TrendingUp, Plus, ArrowRight, GraduationCap } from 'lucide-react'
 
 export default async function AdminDashboard() {
   const supabase = await createClient()
@@ -10,18 +10,24 @@ export default async function AdminDashboard() {
     { count: totalCourses },
     { count: publishedCourses },
     { count: totalStudents },
+    { count: totalEnrollments },
     { data: recentCourses },
+    { data: profile },
   ] = await Promise.all([
     supabase.from('courses').select('*', { count: 'exact', head: true }),
     supabase.from('courses').select('*', { count: 'exact', head: true }).eq('status', 'published'),
     supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'student'),
+    supabase.from('enrollments').select('*', { count: 'exact', head: true }).eq('completed', true),
     supabase.from('courses').select('id, title, status, updated_at, cover_color').order('updated_at', { ascending: false }).limit(5),
+    supabase.from('profiles').select('full_name').eq('id', user!.id).single(),
   ])
 
+  const firstName = profile?.full_name?.split(' ')[0] ?? 'Formateur'
+
   const stats = [
-    { label: 'Cours total', value: totalCourses ?? 0, icon: BookOpen, color: 'var(--yellow)' },
-    { label: 'Publiés', value: publishedCourses ?? 0, icon: Eye, color: 'var(--cyan)' },
+    { label: 'Cours publiés', value: publishedCourses ?? 0, icon: Eye, color: 'var(--cyan)' },
     { label: 'Étudiants', value: totalStudents ?? 0, icon: Users, color: 'var(--magenta)' },
+    { label: 'Cours terminés', value: totalEnrollments ?? 0, icon: GraduationCap, color: 'var(--yellow)' },
     { label: 'En brouillon', value: (totalCourses ?? 0) - (publishedCourses ?? 0), icon: TrendingUp, color: '#a78bfa' },
   ]
 
@@ -31,7 +37,7 @@ export default async function AdminDashboard() {
       <div className="mb-10">
         <div className="mono text-xs tracking-widest mb-2" style={{ color: 'var(--muted)' }}>// tableau de bord</div>
         <h1 className="text-4xl font-extrabold tracking-tight">
-          Bonjour, <span style={{ color: 'var(--yellow)' }}>Nanouchka</span> 👋
+          Bonjour, <span style={{ color: 'var(--yellow)' }}>{firstName}</span> 👋
         </h1>
         <p className="mt-2 text-sm" style={{ color: 'var(--muted)' }}>Prête à créer un nouveau cours ?</p>
       </div>

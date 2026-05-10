@@ -1,18 +1,43 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import type { RealtimeChannel } from '@supabase/supabase-js'
 import type { Course, Slide, Enrollment } from '@/types'
-import { ChevronLeft, ChevronRight, CheckCircle2, ArrowLeft } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CheckCircle2, ArrowLeft, Trophy, Zap } from 'lucide-react'
 import Link from 'next/link'
 import { CodeRunner } from '@/components/shared/CodeRunner'
+import { Certificate } from './Certificate'
+import { Leaderboard } from './Leaderboard'
+import { XP_PER_SLIDE } from '@/lib/gamification'
+import { SLIDE_TYPE_COLORS, SLIDE_TYPE_LABELS } from '@/lib/utils'
+
+const REACTIONS = ['👍', '❓', '🔥', '😮', '💡']
 
 export function StudentCourseViewer({ course, slides, enrollment, studentId, viewedSlideIds }: {
   course: Course; slides: Slide[]; enrollment: Enrollment; studentId: string; viewedSlideIds: string[]
 }) {
   const [current, setCurrent] = useState(enrollment.last_slide_index || 0)
   const [viewed, setViewed] = useState(new Set(viewedSlideIds))
+  const [followMode, setFollowMode] = useState(false)
+  const [reactionFlash, setReactionFlash] = useState<string | null>(null)
+  const [xpToastVisible, setXpToastVisible] = useState(false)
+  const [showCertificate, setShowCertificate] = useState(false)
+  const [showLeaderboard, setShowLeaderboard] = useState(false)
+  const [studentName, setStudentName] = useState('')
+  const [jumpMode, setJumpMode] = useState(false)
+  const [jumpInput, setJumpInput] = useState('')
+  const initialViewedCount = viewedSlideIds.length
   const supabase = createClient()
   const scrollRef = useRef<HTMLDivElement>(null)
+  const channelRef = useRef<RealtimeChannel | null>(null)
+  const followModeRef = useRef(false)
+
+  useEffect(() => { followModeRef.current = followMode }, [followMode])
+
+  useEffect(() => {
+    supabase.from('profiles').select('full_name').eq('id', studentId).single()
+      .then(({ data }) => setStudentName(data?.full_name ?? ''))
+  }, [studentId])
 
   const slide = slides[current]
   const progress = slides.length > 0 ? Math.round((viewed.size / slides.length) * 100) : 0
@@ -33,9 +58,35 @@ export function StudentCourseViewer({ course, slides, enrollment, studentId, vie
       await supabase.from('enrollments').update({
         progress: newProgress, last_slide_index: current, completed
       }).eq('id', enrollment.id)
+      // +XP toast
+      setXpToastVisible(true)
+      setTimeout(() => setXpToastVisible(false), 2200)
+      // Certificate on first completion
+      if (!enrollment.completed && completed) setShowCertificate(true)
     }
     markViewed()
   }, [slide?.id])
+
+  useEffect(() => {
+    const ch = supabase.channel(`course-live:${course.id}`)
+    channelRef.current = ch
+    ch
+      .on('broadcast', { event: 'slide_change' }, ({ payload }) => {
+        if (!followModeRef.current) return
+        const idx = payload.index
+        if (typeof idx === 'number' && idx >= 0 && idx < slides.length) setCurrent(idx)
+      })
+      .subscribe(async status => {
+        if (status === 'SUBSCRIBED') await ch.track({ role: 'student' })
+      })
+    return () => { ch.unsubscribe(); channelRef.current = null }
+  }, [course.id, slides.length])
+
+  function sendReaction(emoji: string) {
+    channelRef.current?.send({ type: 'broadcast', event: 'reaction', payload: { emoji } })
+    setReactionFlash(emoji)
+    setTimeout(() => setReactionFlash(null), 800)
+  }
 
   useEffect(() => {
     function handler(e: KeyboardEvent) {
@@ -51,70 +102,221 @@ export function StudentCourseViewer({ course, slides, enrollment, studentId, vie
   if (!slide) return null
 
   const hasSide = slide.type === 'code' ? !!slide.content?.code : !!slide.content?.sideCode
+  const sessionXP = (viewed.size - initialViewedCount) * XP_PER_SLIDE
+  const typeColor = SLIDE_TYPE_COLORS[slide.type] || 'var(--cyan)'
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      {/* Sidebar */}
+    <div className="flex h-screen overflow-hidden grid-bg">
+      <style>{`
+        @keyframes xpFloat {
+          0%   { opacity: 0; transform: translateY(0) scale(0.8); }
+          15%  { opacity: 1; transform: translateY(-8px) scale(1.05); }
+          70%  { opacity: 1; transform: translateY(-24px) scale(1); }
+          100% { opacity: 0; transform: translateY(-48px) scale(0.9); }
+        }
+      `}</style>
+
+      {/* ── Sidebar ── */}
       <div className="w-56 border-r flex flex-col flex-shrink-0" style={{ borderColor: 'var(--border)', background: 'var(--bg2)' }}>
-        <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
-          <Link href="/student" className="flex items-center gap-1.5 text-xs mb-3" style={{ color: 'var(--muted)' }}>
-            <ArrowLeft size={11} /> Mes cours
+        {/* Course accent bar */}
+        <div style={{ height: 3, background: course.cover_color || 'var(--cyan)', flexShrink: 0 }} />
+
+        {/* Header */}
+        <div className="px-4 pt-3 pb-3 border-b" style={{ borderColor: 'var(--border)' }}>
+          <Link href="/student" className="flex items-center gap-1.5 text-xs mb-3 transition-opacity hover:opacity-70" style={{ color: 'var(--muted)' }}>
+            <ArrowLeft size={10} /> Mes cours
           </Link>
-          <div className="font-bold text-xs leading-tight">{course.title}</div>
-          <div className="mt-2">
-            <div className="flex justify-between items-center mb-1">
-              <span className="mono text-xs" style={{ color: 'var(--muted)', fontSize: 9 }}>PROGRESSION</span>
-              <span className="mono text-xs" style={{ color: 'var(--cyan)' }}>{progress}%</span>
+          <div className="font-bold text-xs leading-snug mb-3" style={{ color: 'var(--text)' }}>{course.title}</div>
+
+          {/* Progress */}
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
+              <span className="mono" style={{ fontSize: 8, letterSpacing: '0.15em', color: 'var(--muted)' }}>PROGRESSION</span>
+              <span className="mono" style={{ fontSize: 9, color: 'var(--cyan)', fontWeight: 700 }}>{progress}%</span>
             </div>
-            <div className="h-1" style={{ background: 'rgba(255,255,255,0.05)' }}>
-              <div className="h-full transition-all" style={{ width: `${progress}%`, background: 'var(--cyan)' }} />
+            <div style={{ height: 3, background: 'rgba(255,255,255,0.06)', position: 'relative', overflow: 'hidden' }}>
+              <div style={{ height: '100%', width: `${progress}%`, background: `linear-gradient(90deg, var(--cyan), rgba(0,245,255,0.5))`, transition: 'width 0.6s ease', boxShadow: progress > 0 ? '0 0 6px var(--cyan)' : 'none' }} />
+            </div>
+            <div className="mono" style={{ fontSize: 8, color: 'rgba(255,255,255,0.2)', marginTop: 3 }}>
+              {viewed.size} / {slides.length} slides vues
             </div>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto py-2">
-          {slides.map((s, i) => (
-            <button key={s.id} onClick={() => setCurrent(i)}
-              className="flex items-center gap-2 w-full px-4 py-2.5 text-left border-l-2 transition-all"
-              style={i === current ? { borderColor: 'var(--cyan)', background: 'rgba(0,245,255,0.05)', color: 'var(--cyan)' } : { borderColor: 'transparent', color: 'var(--muted)' }}>
-              <div className="flex-1 min-w-0">
-                <div className="text-xs truncate">{s.title}</div>
-                <div className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>{String(i + 1).padStart(2, '0')}</div>
-              </div>
-              {viewed.has(s.id) && <CheckCircle2 size={12} style={{ color: 'var(--cyan)', flexShrink: 0 }} />}
-            </button>
-          ))}
+
+        {/* Slide list */}
+        <div className="flex-1 overflow-y-auto py-1">
+          {slides.map((s, i) => {
+            const isActive = i === current
+            const isDone = viewed.has(s.id)
+            const color = SLIDE_TYPE_COLORS[s.type] || 'var(--muted)'
+            return (
+              <button key={s.id} onClick={() => setCurrent(i)}
+                className="flex items-center gap-2.5 w-full px-3 py-2.5 text-left transition-all"
+                style={isActive
+                  ? { background: `${color}12`, borderRight: `2px solid ${color}` }
+                  : { borderRight: '2px solid transparent' }}
+                onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'rgba(255,255,255,0.025)' }}
+                onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent' }}>
+                {/* Type dot */}
+                <div style={{ width: 6, height: 6, borderRadius: '50%', flexShrink: 0, background: isDone ? color : 'rgba(255,255,255,0.12)', boxShadow: isDone && isActive ? `0 0 6px ${color}` : 'none', transition: 'all 0.2s' }} />
+                <div className="flex-1 min-w-0">
+                  <div style={{ fontSize: 11, fontWeight: isActive ? 600 : 400, color: isActive ? color : 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.3 }}>
+                    {s.title}
+                  </div>
+                  <div style={{ fontSize: 8, fontFamily: 'monospace', color: 'rgba(255,255,255,0.2)', marginTop: 1, letterSpacing: '0.05em' }}>
+                    {String(i + 1).padStart(2, '0')} · {SLIDE_TYPE_LABELS[s.type]}
+                  </div>
+                </div>
+                {isDone && !isActive && <CheckCircle2 size={10} style={{ color, flexShrink: 0, opacity: 0.7 }} />}
+              </button>
+            )
+          })}
         </div>
       </div>
 
-      {/* Main */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      {/* ── Main ── */}
+      <div className="flex-1 flex flex-col overflow-hidden" style={{ position: 'relative' }}>
+
+        {/* Live follow banner */}
+        {followMode && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 20px', background: 'rgba(0,245,255,0.07)', borderBottom: '1px solid rgba(0,245,255,0.2)', flexShrink: 0, zIndex: 5 }}>
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--cyan)', display: 'inline-block', boxShadow: '0 0 8px var(--cyan)', animation: 'pulse 1.5s ease infinite', flexShrink: 0 }} />
+            <span className="mono" style={{ fontSize: 10, color: 'var(--cyan)', letterSpacing: '0.12em', flex: 1 }}>EN DIRECT AVEC LE FORMATEUR</span>
+            <span className="mono" style={{ fontSize: 9, color: 'rgba(0,245,255,0.4)' }}>navigation désactivée</span>
+          </div>
+        )}
+
+        {/* Slide content */}
         <div
           ref={scrollRef}
-          className="flex-1 grid-bg"
+          className="flex-1"
           style={hasSide
             ? { minHeight: 0, overflow: 'hidden', padding: '16px 20px', display: 'flex', flexDirection: 'column' }
-            : { minHeight: 0, overflowY: 'auto', padding: '40px 40px 64px' }
+            : { minHeight: 0, overflowY: 'auto', padding: '40px 48px 80px' }
           }
         >
           <StudentSlideRenderer slide={slide} />
         </div>
 
-        {/* Nav */}
-        <div className="flex items-center justify-between px-8 py-4 border-t flex-shrink-0" style={{ borderColor: 'var(--border)', background: 'var(--bg2)' }}>
-          <button onClick={() => setCurrent(c => Math.max(c - 1, 0))} disabled={current === 0}
-            className="btn-ghost rounded-none px-4 py-2 flex items-center gap-2 text-xs disabled:opacity-20">
-            <ChevronLeft size={12} /> Précédent
-          </button>
-          <div className="mono text-xs" style={{ color: 'var(--muted)' }}>
-            {current + 1} / {slides.length}
+        {/* Reaction bar */}
+        <div style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', display: 'flex', flexDirection: 'column', gap: 5, zIndex: 20 }}>
+          {REACTIONS.map(emoji => (
+            <button key={emoji} onClick={() => sendReaction(emoji)} title={emoji}
+              style={{
+                width: 38, height: 38, fontSize: 18,
+                background: reactionFlash === emoji ? 'rgba(0,245,255,0.15)' : 'rgba(10,10,20,0.8)',
+                border: `1px solid ${reactionFlash === emoji ? 'rgba(0,245,255,0.5)' : 'rgba(255,255,255,0.08)'}`,
+                borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                backdropFilter: 'blur(10px)', transition: 'all 0.15s',
+                transform: reactionFlash === emoji ? 'scale(1.25)' : 'scale(1)',
+              }}>
+              {emoji}
+            </button>
+          ))}
+        </div>
+
+        {/* XP toast */}
+        {xpToastVisible && (
+          <div style={{ position: 'absolute', right: 60, bottom: 70, zIndex: 30, pointerEvents: 'none', animation: 'xpFloat 2.2s ease-out both' }}>
+            <div className="mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--yellow)', background: 'rgba(245,230,66,0.1)', border: '1px solid rgba(245,230,66,0.3)', padding: '3px 10px', letterSpacing: '0.1em' }}>
+              +{XP_PER_SLIDE} XP
+            </div>
           </div>
-          <button onClick={() => setCurrent(c => Math.min(c + 1, slides.length - 1))} disabled={current === slides.length - 1}
-            className="btn-ghost rounded-none px-4 py-2 flex items-center gap-2 text-xs disabled:opacity-20"
-            style={{ borderColor: 'var(--cyan)', color: 'var(--cyan)' }}>
-            Suivant <ChevronRight size={12} />
-          </button>
+        )}
+
+        {/* ── Nav bar ── */}
+        <div className="flex-shrink-0 border-t" style={{ borderColor: 'var(--border)', background: 'var(--bg2)' }}>
+          {/* Progress bar */}
+          <div style={{ height: 2, background: 'rgba(255,255,255,0.04)' }}>
+            <div style={{ height: '100%', width: `${progress}%`, background: `linear-gradient(90deg, ${typeColor}, rgba(0,245,255,0.4))`, transition: 'width 0.5s ease' }} />
+          </div>
+
+          <div className="flex items-center justify-between px-6 py-3">
+            {/* Prev */}
+            <button onClick={() => setCurrent(c => Math.max(c - 1, 0))} disabled={current === 0 || followMode}
+              className="btn-ghost rounded-none px-4 py-2 flex items-center gap-2 text-xs disabled:opacity-20">
+              <ChevronLeft size={12} /> Préc.
+            </button>
+
+            {/* Center controls */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+
+              {/* Session XP */}
+              {sessionXP > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '3px 8px', background: 'rgba(245,230,66,0.06)', border: '1px solid rgba(245,230,66,0.2)' }}>
+                  <Zap size={9} style={{ color: 'var(--yellow)' }} />
+                  <span className="mono" style={{ fontSize: 9, color: 'var(--yellow)', letterSpacing: '0.05em' }}>+{sessionXP} XP</span>
+                </div>
+              )}
+
+              {/* Slide counter / jump */}
+              {jumpMode ? (
+                <input
+                  autoFocus
+                  type="number" min={1} max={slides.length}
+                  value={jumpInput}
+                  onChange={e => setJumpInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      const n = parseInt(jumpInput) - 1
+                      if (n >= 0 && n < slides.length) setCurrent(n)
+                      setJumpMode(false); setJumpInput('')
+                    }
+                    if (e.key === 'Escape') { setJumpMode(false); setJumpInput('') }
+                  }}
+                  onBlur={() => { setJumpMode(false); setJumpInput('') }}
+                  className="input-neon mono text-xs text-center rounded-none"
+                  style={{ width: 64, padding: '2px 6px' }}
+                  placeholder={`1–${slides.length}`}
+                />
+              ) : (
+                <button
+                  onClick={() => { setJumpMode(true); setJumpInput(String(current + 1)) }}
+                  className="mono text-xs transition-opacity hover:opacity-100"
+                  style={{ color: 'var(--muted)', opacity: 0.7 }}>
+                  {current + 1} <span style={{ opacity: 0.4 }}>/ {slides.length}</span>
+                </button>
+              )}
+
+              {/* Leaderboard */}
+              <button onClick={() => setShowLeaderboard(true)}
+                className="mono text-xs px-2.5 py-1 border transition-all flex items-center gap-1.5"
+                style={{ borderColor: 'rgba(245,230,66,0.25)', color: 'rgba(245,230,66,0.6)', background: 'rgba(245,230,66,0.03)' }}>
+                <Trophy size={10} /> Classement
+              </button>
+
+              {/* Follow mode */}
+              <button onClick={() => setFollowMode(v => !v)}
+                className="mono text-xs px-2.5 py-1 border transition-all"
+                style={followMode
+                  ? { borderColor: 'var(--cyan)', color: 'var(--cyan)', background: 'rgba(0,245,255,0.08)' }
+                  : { borderColor: 'var(--border)', color: 'var(--muted)', background: 'transparent' }}>
+                {followMode ? '🔴 Direct' : '📡 Suivre'}
+              </button>
+            </div>
+
+            {/* Next */}
+            <button onClick={() => setCurrent(c => Math.min(c + 1, slides.length - 1))} disabled={current === slides.length - 1 || followMode}
+              className="btn-ghost rounded-none px-4 py-2 flex items-center gap-2 text-xs disabled:opacity-20"
+              style={{ color: 'var(--cyan)' }}>
+              Suiv. <ChevronRight size={12} />
+            </button>
+          </div>
+
+          {/* Keyboard hint */}
+          <div style={{ textAlign: 'center', paddingBottom: 4 }}>
+            <span className="mono" style={{ fontSize: 8, color: 'rgba(255,255,255,0.12)', letterSpacing: '0.12em' }}>← → ou ESPACE pour naviguer · cliquer le compteur pour sauter</span>
+          </div>
         </div>
       </div>
+
+      {/* Modals */}
+      {showCertificate && (
+        <Certificate studentName={studentName || 'Étudiant'} courseName={course.title} onClose={() => setShowCertificate(false)} />
+      )}
+      {showLeaderboard && (
+        <Leaderboard courseId={course.id} currentStudentId={studentId} onClose={() => setShowLeaderboard(false)} />
+      )}
     </div>
   )
 }
@@ -251,6 +453,8 @@ function StudentSlideRenderer({ slide }: { slide: Slide }) {
             language={sideLang}
             filename={slide.type === 'code' ? c.filename : undefined}
             htmlTemplate={c.sideHtml}
+            tests={c.tests}
+            solution={c.solution}
             variant="inline"
           />
         </div>

@@ -1,6 +1,7 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
 import dynamic from 'next/dynamic'
+import { FakeTerminal } from './FakeTerminal'
 
 type LogLevel = 'log' | 'error' | 'warn' | 'info'
 type Line = { id: number; level: LogLevel; text: string }
@@ -48,6 +49,40 @@ const MonacoEditor = dynamic(() => import('@monaco-editor/react'), {
     </div>
   ),
 })
+
+// ── Test framework bridge injected before student tests ───────────────────────
+
+const TEST_BRIDGE = [
+  ';(function(){',
+  'window.__tr=[];',
+  'window.assert=function(ok,msg){',
+  '  var p=!!ok;window.__tr.push({ok:p,msg:msg||"test"});',
+  '  parent.postMessage({__cr:1,level:p?"log":"error",text:(p?"✅ ":"❌ ")+(msg||"Assertion")},"*");',
+  '};',
+  'window.expect=function(val){',
+  '  var d=typeof val==="function"?val.name||"fn":JSON.stringify(val);',
+  '  return{',
+  '    toBe:function(e){window.assert(val===e,"expect("+d+").toBe("+JSON.stringify(e)+")")},',
+  '    toEqual:function(e){window.assert(JSON.stringify(val)===JSON.stringify(e),"expect("+d+").toEqual("+JSON.stringify(e)+")")},',
+  '    toBeTruthy:function(){window.assert(!!val,"expect("+d+").toBeTruthy()")},',
+  '    toBeFalsy:function(){window.assert(!val,"expect("+d+").toBeFalsy()")},',
+  '    toContain:function(s){window.assert(String(val).includes(s),"expect("+d+").toContain("+JSON.stringify(s)+")")},',
+  '    toBeGreaterThan:function(n){window.assert(val>n,"expect("+d+").toBeGreaterThan("+n+")")},',
+  '    toBeLessThan:function(n){window.assert(val<n,"expect("+d+").toBeLessThan("+n+")")},',
+  '  };',
+  '};',
+  'window.test=function(name,fn){try{fn()}catch(e){parent.postMessage({__cr:1,level:"error",text:"❌ "+name+": "+e.message},"*")}};',
+  'window.describe=function(_,fn){fn()};',
+  '})();',
+].join('')
+
+const TEST_SUMMARY = [
+  ';(function(){',
+  'var t=window.__tr||[],p=t.filter(function(r){return r.ok}).length;',
+  'parent.postMessage({__cr:1,level:p===t.length?"info":"warn",',
+  'text:"\\n── "+p+"/"+t.length+" tests passés"+(p===t.length?" 🎉":" — voir erreurs ci-dessus")},"*");',
+  '})();',
+].join('')
 
 // ── HTML document builders ───────────────────────────────────────────────────
 
@@ -140,12 +175,16 @@ export function CodeRunner({
   filename,
   variant = 'default',
   htmlTemplate = '',
+  tests = '',
+  solution = '',
 }: {
   code: string
   language: string
   filename?: string
   variant?: 'inline' | 'compact' | 'default'
   htmlTemplate?: string
+  tests?: string
+  solution?: string
 }) {
   const inline = variant === 'inline'
   const compact = variant === 'compact'
@@ -155,14 +194,29 @@ export function CodeRunner({
   const [lines, setLines] = useState<Line[]>([])
   const [open, setOpen] = useState(inline)
   const [busy, setBusy] = useState(false)
+  const [monacoH, setMonacoH] = useState(400)
+  const [bashTab, setBashTab] = useState<'code' | 'terminal'>('code')
+  const [showSolution, setShowSolution] = useState(false)
   const htmlIframeRef = useRef<HTMLIFrameElement>(null)
   const jsIframeRef = useRef<HTMLIFrameElement>(null)
   const termRef = useRef<HTMLDivElement>(null)
+  const monacoContainerRef = useRef<HTMLDivElement>(null)
 
   const lang = (language || 'javascript').toLowerCase()
   const isJQuery = JQUERY_LANGS.has(lang)
   const isHTML = !isJQuery && (HTML_LANGS.has(lang) || /^\s*<!doctype\b/i.test(editor) || /^\s*<html\b/i.test(editor))
   const canRun = isJQuery || JS_LANGS.has(lang) || isHTML
+
+  // Measure the Monaco container and keep Monaco's height in sync
+  useEffect(() => {
+    const el = monacoContainerRef.current
+    if (!el) return
+    const measure = () => { const h = el.offsetHeight; if (h > 0) setMonacoH(h) }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   // Console message receiver
   useEffect(() => {
@@ -210,8 +264,27 @@ export function CodeRunner({
     setEditor(code)
     setJqueryHtml(htmlTemplate)
     setLines([])
+    setShowSolution(false)
     if (htmlIframeRef.current) htmlIframeRef.current.srcdoc = ''
     if (jsIframeRef.current) jsIframeRef.current.srcdoc = ''
+  }
+
+  function runTests(e?: React.MouseEvent) {
+    e?.stopPropagation()
+    setLines([{ id: nid(), level: 'info', text: '// ▶ Exécution des tests…' }])
+    setBusy(true)
+    const escaped = editor.replace(/<\/script>/gi, '<\\/script>')
+    const escapedTests = tests.replace(/<\/script>/gi, '<\\/script>')
+    const doc = [
+      '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>',
+      '<script>' + CONSOLE_BRIDGE + TEST_BRIDGE + '</' + 'script>',
+      '<script>try{' + escaped + '}catch(e){parent.postMessage({__cr:1,level:"error",text:"Erreur code: "+e.message},"*")}</' + 'script>',
+      '<script>try{' + escapedTests + '}catch(e){parent.postMessage({__cr:1,level:"error",text:"Erreur test: "+e.message},"*")}</' + 'script>',
+      '<script>' + TEST_SUMMARY + '</' + 'script>',
+      '</body></html>',
+    ].join('\n')
+    if (jsIframeRef.current) jsIframeRef.current.srcdoc = doc
+    setTimeout(() => setBusy(false), 800)
   }
 
   // Heights — inline is larger to dominate the slide layout
@@ -224,26 +297,58 @@ export function CodeRunner({
 
   if (!canRun) {
     if (!inline) return null
-    // Inline mode: flex: 1 so the parent flex column drives the height
+    const isBash = lang === 'shell' || lang === 'bash' || lang === 'sh'
     return (
-      <div style={{ border: '1px solid rgba(0,245,255,0.2)', background: '#1e1e1e', overflow: 'hidden', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        <div style={{ height: BAR_H, display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', background: '#252526', borderBottom: '1px solid rgba(255,255,255,0.07)', flexShrink: 0 }}>
+      <div onClick={e => e.stopPropagation()} style={{ border: '1px solid rgba(0,245,255,0.2)', background: '#1e1e1e', overflow: 'hidden', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}>
+        {/* Bar */}
+        <div style={{ height: BAR_H, display: 'flex', alignItems: 'center', gap: 0, padding: '0 8px 0 12px', background: '#252526', borderBottom: '1px solid rgba(255,255,255,0.07)', flexShrink: 0 }}>
           <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'rgba(0,245,255,0.55)', flexShrink: 0, boxShadow: '0 0 6px rgba(0,245,255,0.4)' }} />
-          <span style={{ fontSize: 9, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.35)', fontFamily: 'monospace', flex: 1 }}>
-            {filename || lang.toUpperCase()}
-          </span>
+          {isBash ? (
+            <>
+              <button onClick={() => setBashTab('code')} style={{ ...tabStyle(bashTab === 'code'), marginLeft: 10 }}>CODE</button>
+              <button onClick={() => setBashTab('terminal')} style={tabStyle(bashTab === 'terminal')}>TERMINAL</button>
+              <span style={{ flex: 1 }} />
+            </>
+          ) : (
+            <span style={{ fontSize: 9, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.35)', fontFamily: 'monospace', flex: 1, marginLeft: 8 }}>
+              {filename || lang.toUpperCase()}
+            </span>
+          )}
+          {solution && (
+            <button onClick={() => setShowSolution(v => !v)} style={{ ...btnStyle(false), color: showSolution ? 'rgba(245,230,66,0.9)' : undefined, borderColor: showSolution ? 'rgba(245,230,66,0.4)' : undefined }}>
+              {showSolution ? 'CACHER' : '💡 SOLUTION'}
+            </button>
+          )}
           <button onClick={reset} style={btnStyle(false)}>RESET</button>
         </div>
-        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-          <MonacoEditor
-            height="100%"
-            language={monacoLang(lang, false)}
-            value={editor}
-            onChange={v => setEditor(v || '')}
-            theme="vs-dark"
-            options={editorOpts}
-          />
-        </div>
+
+        {/* Content */}
+        {isBash && bashTab === 'terminal' ? (
+          <FakeTerminal />
+        ) : (
+          <div ref={monacoContainerRef} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+            <MonacoEditor
+              height={monacoH}
+              language={monacoLang(lang, false)}
+              value={editor}
+              onChange={v => setEditor(v || '')}
+              theme="vs-dark"
+              options={editorOpts}
+            />
+          </div>
+        )}
+
+        {/* Solution overlay */}
+        {showSolution && solution && (
+          <div style={{ position: 'absolute', inset: 0, top: BAR_H, display: 'flex', flexDirection: 'column', background: '#0d1117', borderTop: '2px solid rgba(245,230,66,0.5)', zIndex: 10 }}>
+            <div style={{ height: 28, display: 'flex', alignItems: 'center', padding: '0 12px', background: '#1a1a0a', borderBottom: '1px solid rgba(245,230,66,0.15)', flexShrink: 0 }}>
+              <span style={{ fontSize: 9, fontFamily: 'monospace', letterSpacing: '0.15em', color: 'rgba(245,230,66,0.7)' }}>// SOLUTION</span>
+            </div>
+            <div style={{ flex: 1, overflow: 'hidden' }}>
+              <MonacoEditor height={monacoH - 28} language={monacoLang(lang, false)} value={solution} theme="vs-dark" options={{ ...editorOpts, readOnly: true }} />
+            </div>
+          </div>
+        )}
       </div>
     )
   }
@@ -256,7 +361,7 @@ export function CodeRunner({
   return (
     <div
       onClick={e => e.stopPropagation()}
-      style={{ border: '1px solid rgba(0,245,255,0.2)', background: '#1e1e1e', marginTop: inline ? 0 : 14, overflow: 'hidden' }}
+      style={{ border: '1px solid rgba(0,245,255,0.2)', background: '#1e1e1e', marginTop: inline ? 0 : 14, overflow: 'hidden', position: 'relative' }}
     >
       {/* ── Top bar ── */}
       <div style={{
@@ -276,6 +381,16 @@ export function CodeRunner({
         )}
         {open && (
           <>
+            {solution && (
+              <button onClick={() => setShowSolution(v => !v)} style={{ ...btnStyle(false), color: showSolution ? 'rgba(245,230,66,0.9)' : undefined, borderColor: showSolution ? 'rgba(245,230,66,0.4)' : undefined }}>
+                {showSolution ? 'CACHER' : '💡 SOL'}
+              </button>
+            )}
+            {tests && !isJQuery && !isHTML && (
+              <button onClick={runTests} disabled={busy} style={{ ...btnStyle(false), color: 'rgba(167,139,250,0.9)', borderColor: 'rgba(167,139,250,0.35)' }}>
+                {busy ? '···' : '✓ TESTER'}
+              </button>
+            )}
             <button onClick={reset} style={btnStyle(false)}>RESET</button>
             <button onClick={run} disabled={busy} style={btnStyle(true, busy)}>
               {busy ? '···' : '▶ RUN'}
@@ -413,6 +528,16 @@ export function CodeRunner({
         )
       )}
 
+      {/* Solution overlay for canRun slides */}
+      {showSolution && solution && open && (
+        <div style={{ position: 'absolute', inset: 0, top: BAR_H, zIndex: 10, display: 'flex', flexDirection: 'column', background: '#0d1117', borderTop: '2px solid rgba(245,230,66,0.5)' }}>
+          <div style={{ height: 26, display: 'flex', alignItems: 'center', padding: '0 12px', background: '#1a1a0a', borderBottom: '1px solid rgba(245,230,66,0.15)', flexShrink: 0 }}>
+            <span style={{ fontSize: 9, fontFamily: 'monospace', letterSpacing: '0.15em', color: 'rgba(245,230,66,0.7)' }}>// SOLUTION</span>
+          </div>
+          <MonacoEditor height={PANEL_H - 26} language={monacoLang(lang, isHTML)} value={solution} theme="vs-dark" options={{ ...editorOpts, readOnly: true }} />
+        </div>
+      )}
+
       {/* Hidden JS runner iframe */}
       {!isJQuery && !isHTML && (
         <iframe ref={jsIframeRef} sandbox="allow-scripts" style={{ display: 'none', width: 0, height: 0 }} title="js-runner" />
@@ -450,6 +575,22 @@ function btnStyle(primary: boolean, busy = false) {
       ? busy ? 'rgba(0,245,255,0.3)' : 'rgba(0,245,255,0.9)'
       : 'rgba(255,255,255,0.35)',
     cursor: primary && busy ? 'default' : 'pointer',
+  } as React.CSSProperties
+}
+
+function tabStyle(active: boolean) {
+  return {
+    fontSize: 9,
+    fontFamily: 'monospace',
+    letterSpacing: '0.1em',
+    padding: '3px 10px',
+    border: 'none',
+    borderBottom: `2px solid ${active ? 'var(--cyan, rgba(0,245,255,0.9))' : 'transparent'}`,
+    background: 'transparent',
+    color: active ? 'rgba(0,245,255,0.9)' : 'rgba(255,255,255,0.3)',
+    cursor: 'pointer',
+    height: '100%',
+    transition: 'all 0.15s',
   } as React.CSSProperties
 }
 

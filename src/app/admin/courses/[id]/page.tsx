@@ -17,14 +17,14 @@ export default async function CourseEditorPage({ params }: { params: Promise<{ i
     .from('profiles').select('id, full_name, email').eq('role', 'student')
 
   const { data: enrollments } = await supabase
-    .from('enrollments').select('student_id').eq('course_id', id)
+    .from('enrollments').select('*').eq('course_id', id)
 
   return (
     <CourseEditorClient
       course={course}
       initialSlides={slides || []}
       students={students || []}
-      enrolledIds={enrollments?.map(e => e.student_id) || []}
+      enrollments={enrollments || []}
     />
   )
 }

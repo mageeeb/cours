@@ -1,5 +1,7 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import type { RealtimeChannel } from '@supabase/supabase-js'
 import type { Course, Slide } from '@/types'
 import { X, ChevronLeft, ChevronRight, FileText, Maximize2, Minimize2 } from 'lucide-react'
 import { CodeRunner } from '@/components/shared/CodeRunner'
@@ -18,6 +20,8 @@ const ANIM_CSS = `
 @keyframes typing { from { width:0; } to { width:100%; } }
 @keyframes blink { 0%,100% { opacity:1; } 50% { opacity:0; } }
 @keyframes celebrate { 0% { transform:translateY(0) scale(1); opacity:1; } 100% { transform:translateY(-80px) scale(0); opacity:0; } }
+@keyframes floatUp { 0%{opacity:0;transform:translateY(0) scale(0.3)} 12%{opacity:1;transform:translateY(-20px) scale(1.4)} 80%{opacity:0.9} 100%{opacity:0;transform:translateY(-150px) scale(0.8)} }
+@keyframes livePulse { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(1.6);opacity:0.6} }
 `
 
 export function PresentationMode({ course, slides, onClose }: {
@@ -32,8 +36,14 @@ export function PresentationMode({ course, slides, onClose }: {
   const [showHint, setShowHint] = useState(true)
   const [animKey, setAnimKey] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
+  const [supabase] = useState(() => createClient())
+  const channelRef = useRef<RealtimeChannel | null>(null)
+  const reactionSeq = useRef(0)
+  const [floatingReactions, setFloatingReactions] = useState<{ id: number; emoji: string; x: number }[]>([])
+  const [connectedStudents, setConnectedStudents] = useState(0)
 
   const slide = slides[current]
+  const hasSide = !!slide && (slide.type === 'code' ? !!slide.content?.code : !!slide.content?.sideCode)
   const totalPoints = slide?.type === 'concept' ? (slide.content.points?.length ?? 0) : 0
   const allRevealed = totalPoints === 0 || revealCount >= totalPoints
   const allStepsDone = slide?.type === 'exercise' && (slide.content.steps?.length ?? 0) > 0
@@ -48,12 +58,38 @@ export function PresentationMode({ course, slides, onClose }: {
     return () => document.removeEventListener('fullscreenchange', onFsChange)
   }, [])
 
+  useEffect(() => {
+    const ch = supabase.channel(`course-live:${course.id}`)
+    channelRef.current = ch
+    ch
+      .on('presence', { event: 'sync' }, () => {
+        const state = ch.presenceState<{ role: string }>()
+        const count = Object.values(state).flat().filter(p => p.role === 'student').length
+        setConnectedStudents(count)
+      })
+      .on('broadcast', { event: 'reaction' }, ({ payload }) => {
+        const id = ++reactionSeq.current
+        const x = 8 + Math.random() * 76
+        setFloatingReactions(prev => [...prev, { id, emoji: payload.emoji as string, x }])
+        setTimeout(() => setFloatingReactions(prev => prev.filter(r => r.id !== id)), 2800)
+      })
+      .subscribe(async status => {
+        if (status === 'SUBSCRIBED') await ch.track({ role: 'presenter' })
+      })
+    return () => { ch.unsubscribe(); channelRef.current = null }
+  }, [course.id])
+
+  function broadcast(index: number) {
+    channelRef.current?.send({ type: 'broadcast', event: 'slide_change', payload: { index } })
+  }
+
   function goNext() {
     if (slide?.type === 'concept' && !allRevealed) {
       setRevealCount(r => r + 1); return
     }
     if (current < slides.length - 1) {
-      setDirection('next'); setAnimKey(k => k + 1); setCurrent(c => c + 1)
+      const next = current + 1
+      setDirection('next'); setAnimKey(k => k + 1); setCurrent(next); broadcast(next)
     }
   }
 
@@ -62,7 +98,8 @@ export function PresentationMode({ course, slides, onClose }: {
       setRevealCount(r => r - 1); return
     }
     if (current > 0) {
-      setDirection('prev'); setAnimKey(k => k + 1); setCurrent(c => c - 1)
+      const next = current - 1
+      setDirection('prev'); setAnimKey(k => k + 1); setCurrent(next); broadcast(next)
     }
   }
 
@@ -70,6 +107,7 @@ export function PresentationMode({ course, slides, onClose }: {
     setDirection(i > current ? 'next' : 'prev')
     setAnimKey(k => k + 1)
     setCurrent(i)
+    broadcast(i)
   }
 
   function toggleFullscreen() {
@@ -79,6 +117,8 @@ export function PresentationMode({ course, slides, onClose }: {
 
   useEffect(() => {
     function handler(e: KeyboardEvent) {
+      const target = e.target as HTMLElement
+      if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable) return
       if (['ArrowRight', ' '].includes(e.key)) { e.preventDefault(); goNext() }
       if (e.key === 'ArrowLeft') { e.preventDefault(); goPrev() }
       if (e.key === 'Escape') { if (!document.fullscreenElement) onClose() }
@@ -105,6 +145,10 @@ export function PresentationMode({ course, slides, onClose }: {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div className="mono text-xs" style={{ color: 'rgba(255,255,255,0.25)', letterSpacing: '0.1em' }}>// {course.title}</div>
           <div className="mono text-xs" style={{ color: 'rgba(245,230,66,0.5)' }}>{current + 1} / {slides.length}</div>
+          <div className="mono text-xs" style={{ display: 'flex', alignItems: 'center', gap: 6, color: connectedStudents > 0 ? 'rgba(0,245,255,0.6)' : 'rgba(255,255,255,0.15)' }}>
+            <span style={{ width: 6, height: 6, borderRadius: '50%', background: connectedStudents > 0 ? 'rgba(0,245,255,0.8)' : 'rgba(255,255,255,0.2)', display: 'inline-block', animation: connectedStudents > 0 ? 'livePulse 2s ease infinite' : 'none' }} />
+            {connectedStudents > 0 ? `${connectedStudents} en direct` : 'aucun étudiant'}
+          </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <PillBtn active={notesOpen} onClick={() => setNotesOpen(v => !v)} color="var(--magenta)"><FileText size={12} /></PillBtn>
@@ -124,8 +168,10 @@ export function PresentationMode({ course, slides, onClose }: {
 
       {/* Main content */}
       <div className="flex-1 overflow-hidden" style={{ position: 'relative' }} onClick={goNext}>
-        <div key={`${animKey}`} style={{ height: '100%', animation: `${direction === 'next' ? 'slideInRight' : 'slideInLeft'} 0.45s cubic-bezier(0.22,1,0.36,1) both`, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3vw 6vw' }}>
+        <div key={`${animKey}`} style={{ position: 'absolute', inset: 0, overflowY: hasSide ? 'hidden' : 'auto', overflowX: 'hidden', animation: `${direction === 'next' ? 'slideInRight' : 'slideInLeft'} 0.45s cubic-bezier(0.22,1,0.36,1) both`, display: 'flex', flexDirection: 'column', alignItems: hasSide ? 'stretch' : 'center', padding: hasSide ? '16px 20px' : '3vw 6vw' }}>
+          {!hasSide && <div style={{ flex: '1 1 0' }} />}
           <SlideRenderer slide={slide} revealCount={revealCount} checkedSteps={checkedSteps} setCheckedSteps={setCheckedSteps} />
+          {!hasSide && <div style={{ flex: '1 1 0' }} />}
         </div>
 
         {/* Side nav arrows */}
@@ -150,6 +196,13 @@ export function PresentationMode({ course, slides, onClose }: {
 
         {/* Exercise celebrate */}
         {allStepsDone && <Celebrate />}
+
+        {/* Floating reactions from students */}
+        {floatingReactions.map(r => (
+          <div key={r.id} style={{ position: 'absolute', bottom: 72, left: `${r.x}%`, fontSize: 34, lineHeight: 1, pointerEvents: 'none', animation: 'floatUp 2.8s ease-out both', zIndex: 20 }}>
+            {r.emoji}
+          </div>
+        ))}
       </div>
 
       {/* Slide dots */}
@@ -400,16 +453,16 @@ function SlideRenderer({ slide, revealCount, checkedSteps, setCheckedSteps }: {
 
   if (hasSide) {
     return (
-      <div style={{ display: 'flex', gap: '1.5vw', width: '100%', alignItems: 'flex-start' }}>
-        {/* Slide content — compact on the left */}
-        <div style={{ flex: '1 1 0', minWidth: 0, maxWidth: '35%' }}>{main}</div>
-        {/* IDE — dominant on the right */}
-        <div style={{ flex: '0 0 63%', ...anim(200) }}>
+      <div style={{ display: 'flex', gap: '1.5vw', flex: 1, minHeight: 0, alignItems: 'stretch' }}>
+        <div style={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>{main}</div>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, ...anim(200) }}>
           <CodeRunner
             code={sideCode}
             language={sideLang}
             filename={slide.type === 'code' ? c.filename : undefined}
             htmlTemplate={c.sideHtml}
+            tests={c.tests}
+            solution={c.solution}
             variant="inline"
           />
         </div>

@@ -6,7 +6,7 @@ export default async function CoursesPage() {
   const supabase = await createClient()
   const { data: courses } = await supabase
     .from('courses')
-    .select('*, slides(count)')
+    .select('*, slides(count), enrollments(progress, completed)')
     .order('updated_at', { ascending: false })
 
   const statusCount = {
@@ -34,29 +34,45 @@ export default async function CoursesPage() {
 
       {/* Courses grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {courses?.map(course => (
-          <Link key={course.id} href={`/admin/courses/${course.id}`} className="card-neon p-5 flex flex-col gap-3 group">
-            {/* Top bar */}
-            <div className="h-1 w-full -mt-5 -mx-5 mb-0" style={{ width: 'calc(100% + 40px)', background: course.cover_color || 'var(--yellow)', opacity: 0.7 }} />
-            <div className="flex items-start justify-between mt-2">
-              <span className={`badge badge-${course.status}`}>{course.status}</span>
-              <ArrowRight size={14} className="opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: 'var(--yellow)' }} />
-            </div>
-            <h3 className="font-bold text-base leading-tight">{course.title}</h3>
-            {course.description && (
-              <p className="text-xs leading-relaxed line-clamp-2" style={{ color: 'var(--muted)' }}>{course.description}</p>
-            )}
-            <div className="flex items-center gap-3 mt-auto pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
-              <span className="mono text-xs" style={{ color: 'var(--muted)' }}>
-                {(course.slides as unknown as {count: number}[])?.[0]?.count ?? 0} slides
-              </span>
-              {course.level && <span className="mono text-xs" style={{ color: 'var(--muted)' }}>· {course.level}</span>}
-              <span className="mono text-xs ml-auto" style={{ color: 'var(--muted)' }}>
-                {new Date(course.updated_at).toLocaleDateString('fr-FR')}
-              </span>
-            </div>
-          </Link>
-        ))}
+        {courses?.map(course => {
+            const enrs = (course.enrollments as unknown as { progress: number; completed: boolean }[]) ?? []
+            const enrolled = enrs.length
+            const completed = enrs.filter(e => e.completed).length
+            const avgProgress = enrolled > 0 ? Math.round(enrs.reduce((s, e) => s + e.progress, 0) / enrolled) : 0
+            const slideCount = (course.slides as unknown as {count: number}[])?.[0]?.count ?? 0
+            return (
+              <Link key={course.id} href={`/admin/courses/${course.id}`} className="card-neon p-5 flex flex-col gap-3 group">
+                {/* Top bar */}
+                <div className="h-1 w-full -mt-5 -mx-5 mb-0" style={{ width: 'calc(100% + 40px)', background: course.cover_color || 'var(--yellow)', opacity: 0.7 }} />
+                <div className="flex items-start justify-between mt-2">
+                  <span className={`badge badge-${course.status}`}>{course.status}</span>
+                  <ArrowRight size={14} className="opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: 'var(--yellow)' }} />
+                </div>
+                <h3 className="font-bold text-base leading-tight">{course.title}</h3>
+                {course.description && (
+                  <p className="text-xs leading-relaxed line-clamp-2" style={{ color: 'var(--muted)' }}>{course.description}</p>
+                )}
+                {enrolled > 0 && (
+                  <div style={{ marginTop: 2 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <span className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>{enrolled} inscrit{enrolled > 1 ? 's' : ''} · {completed} terminé{completed > 1 ? 's' : ''}</span>
+                      <span className="mono" style={{ fontSize: 9, color: 'var(--cyan)' }}>{avgProgress}% moy.</span>
+                    </div>
+                    <div style={{ height: 2, background: 'rgba(255,255,255,0.05)' }}>
+                      <div style={{ height: '100%', width: `${avgProgress}%`, background: 'var(--cyan)', opacity: 0.7 }} />
+                    </div>
+                  </div>
+                )}
+                <div className="flex items-center gap-3 mt-auto pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <span className="mono text-xs" style={{ color: 'var(--muted)' }}>{slideCount} slides</span>
+                  {course.level && <span className="mono text-xs" style={{ color: 'var(--muted)' }}>· {course.level}</span>}
+                  <span className="mono text-xs ml-auto" style={{ color: 'var(--muted)' }}>
+                    {new Date(course.updated_at).toLocaleDateString('fr-FR')}
+                  </span>
+                </div>
+              </Link>
+            )
+          })}
 
         {/* New course card */}
         <Link href="/admin/courses/new"

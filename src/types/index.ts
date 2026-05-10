@@ -38,6 +38,10 @@ export interface SlideContent {
   sideCode?: string
   sideLanguage?: string
   sideHtml?: string
+  // auto-correction: JS assertions run against student code
+  tests?: string
+  // solution code shown on demand
+  solution?: string
 }
 
 export interface Slide {

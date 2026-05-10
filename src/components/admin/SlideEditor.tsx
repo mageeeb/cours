@@ -246,6 +246,16 @@ function CodeFields({ content, onChange }: { content: SlideContent; onChange: (k
           placeholder="💡 Info importante sur ce code..."
           value={content.note || ''} onChange={e => onChange('note', e.target.value)} />
       </Field>
+      <Field label="SOLUTION (révélée sur demande)">
+        <textarea className="input-neon rounded-none px-4 py-3 text-sm w-full resize-none font-mono" rows={6}
+          placeholder="// Code solution — visible uniquement si l'étudiant clique « Voir la solution »"
+          value={content.solution || ''} onChange={e => onChange('solution', e.target.value)} />
+      </Field>
+      <Field label="TESTS AUTO-CORRECTION (JS/TS uniquement)">
+        <textarea className="input-neon rounded-none px-4 py-3 text-sm w-full resize-none font-mono" rows={6}
+          placeholder={"// Assertions exécutées contre le code de l'étudiant\nassert(typeof add === 'function', 'add doit exister')\nassert(add(1, 2) === 3, 'add(1,2) doit retourner 3')\n// ou avec expect :\n// expect(add(1,2)).toBe(3)"}
+          value={content.tests || ''} onChange={e => onChange('tests', e.target.value)} />
+      </Field>
     </>
   )
 }
@@ -386,6 +396,18 @@ function SideCodeSection({ content, onChange }: { content: SlideContent; onChang
               placeholder={isJQuery ? '// S\'exécute dans $(function(){ ... })\n$("#btn").click(function() {\n  ...\n})' : '// Votre code exemple ici...'}
               value={content.sideCode || ''} onChange={e => onChange('sideCode', e.target.value)} />
           </Field>
+          <Field label="SOLUTION (optionnelle)">
+            <textarea className="input-neon rounded-none px-4 py-3 text-sm w-full resize-none font-mono" rows={5}
+              placeholder="// Code solution — visible sur demande"
+              value={content.solution || ''} onChange={e => onChange('solution', e.target.value)} />
+          </Field>
+          {!isJQuery && (
+            <Field label="TESTS AUTO-CORRECTION">
+              <textarea className="input-neon rounded-none px-4 py-3 text-sm w-full resize-none font-mono" rows={5}
+                placeholder={"assert(typeof fn === 'function', 'fn doit exister')\nexpect(fn(2)).toBe(4)"}
+                value={content.tests || ''} onChange={e => onChange('tests', e.target.value)} />
+            </Field>
+          )}
         </>
       )}
     </div>
