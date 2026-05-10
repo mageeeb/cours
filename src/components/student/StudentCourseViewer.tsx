@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { Course, Slide, Enrollment } from '@/types'
 import { ChevronLeft, ChevronRight, CheckCircle2, ArrowLeft } from 'lucide-react'
@@ -12,9 +12,14 @@ export function StudentCourseViewer({ course, slides, enrollment, studentId, vie
   const [current, setCurrent] = useState(enrollment.last_slide_index || 0)
   const [viewed, setViewed] = useState(new Set(viewedSlideIds))
   const supabase = createClient()
+  const scrollRef = useRef<HTMLDivElement>(null)
 
   const slide = slides[current]
   const progress = slides.length > 0 ? Math.round((viewed.size / slides.length) * 100) : 0
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [current])
 
   useEffect(() => {
     if (!slide) return
@@ -34,6 +39,8 @@ export function StudentCourseViewer({ course, slides, enrollment, studentId, vie
 
   useEffect(() => {
     function handler(e: KeyboardEvent) {
+      const target = e.target as HTMLElement
+      if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable) return
       if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); setCurrent(c => Math.min(c + 1, slides.length - 1)) }
       if (e.key === 'ArrowLeft') { e.preventDefault(); setCurrent(c => Math.max(c - 1, 0)) }
     }
@@ -42,6 +49,8 @@ export function StudentCourseViewer({ course, slides, enrollment, studentId, vie
   }, [slides.length])
 
   if (!slide) return null
+
+  const hasSide = slide.type === 'code' ? !!slide.content?.code : !!slide.content?.sideCode
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -79,7 +88,14 @@ export function StudentCourseViewer({ course, slides, enrollment, studentId, vie
 
       {/* Main */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-10 grid-bg">
+        <div
+          ref={scrollRef}
+          className="flex-1 grid-bg"
+          style={hasSide
+            ? { minHeight: 0, overflow: 'hidden', padding: '16px 20px', display: 'flex', flexDirection: 'column' }
+            : { minHeight: 0, overflowY: 'auto', padding: '40px 40px 64px' }
+          }
+        >
           <StudentSlideRenderer slide={slide} />
         </div>
 
@@ -149,24 +165,22 @@ function StudentSlideRenderer({ slide }: { slide: Slide }) {
       <div style={{ width: '100%' }}>
         <div className="mono text-xs tracking-widest mb-2" style={{ color: 'var(--cyan)' }}>// CODE</div>
         <h2 className="text-2xl font-extrabold mb-5" style={{ color: 'var(--cyan)' }}>{slide.title}</h2>
-        {c.code ? (
-          <>
-            <div style={{ border: '1px solid rgba(0,245,255,0.15)', background: 'rgba(0,10,20,0.8)', marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderBottom: '1px solid rgba(0,245,255,0.08)', background: 'rgba(0,245,255,0.03)' }}>
-                <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#ff5f57' }} />
-                <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#febc2e' }} />
-                <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#28c840' }} />
-                <span className="mono" style={{ fontSize: 11, color: 'rgba(0,245,255,0.4)', marginLeft: 8 }}>{c.filename || 'code'}</span>
-              </div>
-              <pre style={{ padding: '20px 24px', fontSize: '0.875rem', lineHeight: 1.8, color: '#b0d4ff', overflowX: 'auto', margin: 0, fontFamily: 'monospace' }}>
-                <CodeHighlight code={c.code} language={c.language || 'javascript'} />
-              </pre>
+        {/* Code block shown only when there's no side Monaco panel */}
+        {!hasSide && c.code && (
+          <div style={{ border: '1px solid rgba(0,245,255,0.15)', background: 'rgba(0,10,20,0.8)', marginBottom: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderBottom: '1px solid rgba(0,245,255,0.08)', background: 'rgba(0,245,255,0.03)' }}>
+              <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#ff5f57' }} />
+              <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#febc2e' }} />
+              <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#28c840' }} />
+              <span className="mono" style={{ fontSize: 11, color: 'rgba(0,245,255,0.4)', marginLeft: 8 }}>{c.filename || 'code'}</span>
             </div>
-            {c.note && <p className="mb-4 text-sm border-l-2 pl-3" style={{ borderColor: 'var(--cyan)', color: 'rgba(0,245,255,0.7)' }}>💡 {c.note}</p>}
-          </>
-        ) : (
-          <p className="text-sm" style={{ color: 'var(--muted)' }}>Aucun code disponible.</p>
+            <pre style={{ padding: '20px 24px', fontSize: '0.875rem', lineHeight: 1.8, color: '#b0d4ff', overflowX: 'auto', margin: 0, fontFamily: 'monospace' }}>
+              <CodeHighlight code={c.code} language={c.language || 'javascript'} />
+            </pre>
+          </div>
         )}
+        {c.note && <p className="mb-4 text-sm border-l-2 pl-3" style={{ borderColor: 'var(--cyan)', color: 'rgba(0,245,255,0.7)' }}>💡 {c.note}</p>}
+        {!hasSide && !c.code && <p className="text-sm" style={{ color: 'var(--muted)' }}>Aucun code disponible.</p>}
       </div>
     )
   } else if (slide.type === 'exercise') {
@@ -227,11 +241,11 @@ function StudentSlideRenderer({ slide }: { slide: Slide }) {
 
   if (hasSide) {
     return (
-      <div style={{ display: 'flex', gap: 16, width: '100%', maxWidth: 1600, alignItems: 'flex-start' }}>
-        {/* Slide content — compact on the left */}
-        <div style={{ flex: '1 1 0', minWidth: 0, maxWidth: '36%' }}>{main}</div>
-        {/* IDE — dominant, takes 62% */}
-        <div style={{ flex: '0 0 62%' }}>
+      <div style={{ display: 'flex', gap: 16, flex: 1, minHeight: 0, alignItems: 'stretch' }}>
+        {/* Slide content — compact on the left, scrollable if needed */}
+        <div style={{ flex: '1 1 0', minWidth: 0, maxWidth: '36%', overflowY: 'auto' }}>{main}</div>
+        {/* IDE — fills remaining height exactly via flex chain */}
+        <div style={{ flex: '0 0 62%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <CodeRunner
             code={sideCode}
             language={sideLang}

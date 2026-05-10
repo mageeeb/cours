@@ -119,6 +119,9 @@ function monacoLang(lang: string, isHTML: boolean): string {
   if (lang === 'typescript' || lang === 'ts') return 'typescript'
   if (lang === 'css') return 'css'
   if (lang === 'json') return 'json'
+  if (lang === 'bash' || lang === 'shell' || lang === 'sh') return 'shell'
+  if (lang === 'python' || lang === 'py') return 'python'
+  if (lang === 'sql') return 'sql'
   if (isHTML) return 'html'
   return 'javascript'
 }
@@ -211,8 +214,6 @@ export function CodeRunner({
     if (jsIframeRef.current) jsIframeRef.current.srcdoc = ''
   }
 
-  if (!canRun) return null
-
   // Heights — inline is larger to dominate the slide layout
   const totalH = isJQuery
     ? (inline ? 600 : compact ? 280 : 400)
@@ -220,6 +221,32 @@ export function CodeRunner({
   const editorOpts = compact ? EDITOR_OPTIONS_SM : EDITOR_OPTIONS
   const BAR_H = 34
   const PANEL_H = totalH - BAR_H
+
+  if (!canRun) {
+    if (!inline) return null
+    // Inline mode: flex: 1 so the parent flex column drives the height
+    return (
+      <div style={{ border: '1px solid rgba(0,245,255,0.2)', background: '#1e1e1e', overflow: 'hidden', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <div style={{ height: BAR_H, display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', background: '#252526', borderBottom: '1px solid rgba(255,255,255,0.07)', flexShrink: 0 }}>
+          <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'rgba(0,245,255,0.55)', flexShrink: 0, boxShadow: '0 0 6px rgba(0,245,255,0.4)' }} />
+          <span style={{ fontSize: 9, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.35)', fontFamily: 'monospace', flex: 1 }}>
+            {filename || lang.toUpperCase()}
+          </span>
+          <button onClick={reset} style={btnStyle(false)}>RESET</button>
+        </div>
+        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+          <MonacoEditor
+            height="100%"
+            language={monacoLang(lang, false)}
+            value={editor}
+            onChange={v => setEditor(v || '')}
+            theme="vs-dark"
+            options={editorOpts}
+          />
+        </div>
+      </div>
+    )
+  }
 
   // For jQuery: split left column into HTML (38%) + jQuery (62%)
   const htmlEditorH = Math.round(PANEL_H * 0.38)
