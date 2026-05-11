@@ -13,7 +13,7 @@ import {
   Settings, Layout, Bot, Play, Loader2,
   ChevronLeft, Globe, FileText, Upload,
   Users, BarChart2, Eye, EyeOff, CheckCircle2,
-  Plus, X, TrendingUp
+  Plus, X, TrendingUp, ExternalLink
 } from 'lucide-react'
 import Link from 'next/link'
 
@@ -226,6 +226,15 @@ export function CourseEditorClient({
               onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--muted)' }}>
               <Play size={12} /> PRÉSENTER
             </button>
+
+            <a href={`/presentation/${course.id}`} target="_blank" rel="noopener noreferrer"
+              className="flex items-center gap-2 px-3 py-1.5 border transition-all mono text-xs"
+              style={{ borderColor: 'var(--border)', color: 'var(--muted)', textDecoration: 'none' }}
+              onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--magenta)'; e.currentTarget.style.color = 'var(--magenta)' }}
+              onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--muted)' }}
+              title="Ouvrir la présentation dans un nouvel onglet">
+              <ExternalLink size={12} />
+            </a>
 
             <button onClick={publishToggle} disabled={saving}
               className="btn-primary rounded-none px-4 py-1.5 flex items-center gap-2 text-xs">

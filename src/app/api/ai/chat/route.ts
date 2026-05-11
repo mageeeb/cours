@@ -54,9 +54,9 @@ ${currentSlide ? `\nSlide actuelle sélectionnée :
 - Contenu : ${JSON.stringify(currentSlide.content, null, 2)}` : ''}`
 
   const response = await client.messages.create({
-    model: 'claude-opus-4-5',
+    model: 'claude-sonnet-4-6',
     max_tokens: 2000,
-    system: SYSTEM,
+    system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
     messages: [
       { role: 'user', content: contextMsg },
       { role: 'assistant', content: 'Compris ! Je tiens compte du contexte de ce cours.' },

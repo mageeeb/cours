@@ -1,13 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { Plus, BookOpen, ArrowRight, Search } from 'lucide-react'
+import { Plus, BookOpen, ArrowRight } from 'lucide-react'
+import { CourseSearchBar } from '@/components/admin/CourseSearchBar'
 
-export default async function CoursesPage() {
+export default async function CoursesPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const { q } = await searchParams
   const supabase = await createClient()
-  const { data: courses } = await supabase
+  let query = supabase
     .from('courses')
     .select('*, slides(count), enrollments(progress, completed)')
     .order('updated_at', { ascending: false })
+  if (q) query = query.ilike('title', `%${q}%`)
+  const { data: courses } = await query
 
   const statusCount = {
     draft: courses?.filter(c => c.status === 'draft').length ?? 0,
@@ -27,9 +31,12 @@ export default async function CoursesPage() {
             ))}
           </div>
         </div>
-        <Link href="/admin/courses/new" className="btn-primary rounded-none px-5 py-3 flex items-center gap-2">
-          <Plus size={14} /> Nouveau cours
-        </Link>
+        <div className="flex items-center gap-3">
+          <CourseSearchBar defaultValue={q} />
+          <Link href="/admin/courses/new" className="btn-primary rounded-none px-5 py-3 flex items-center gap-2">
+            <Plus size={14} /> Nouveau cours
+          </Link>
+        </div>
       </div>
 
       {/* Courses grid */}
