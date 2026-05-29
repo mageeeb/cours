@@ -25,6 +25,7 @@ const ANIM_CSS = `
 @keyframes termOpen { from { opacity:0; transform:translateY(12px) scale(0.98); } to { opacity:1; transform:translateY(0) scale(1); } }
 @keyframes cursorBlink { 0%,100%{opacity:1} 50%{opacity:0} }
 @keyframes boardIn { from { opacity:0; transform:translateY(-50%) translateX(-12px); } to { opacity:1; transform:translateY(-50%) translateX(0); } }
+.draw-tb::-webkit-scrollbar { width: 3px; } .draw-tb::-webkit-scrollbar-track { background: transparent; } .draw-tb::-webkit-scrollbar-thumb { background: rgba(0,245,255,0.18); border-radius: 2px; }
 /* === Slide transitions === */
 @keyframes txPushInR  { from{transform:translateX(100%)}  to{transform:translateX(0)} }
 @keyframes txPushInL  { from{transform:translateX(-100%)} to{transform:translateX(0)} }
@@ -652,15 +653,22 @@ function SlideRenderer({ slide, revealCount, checkedSteps, setCheckedSteps }: {
 
 // ─── Drawing board ────────────────────────────────────────────────────────────
 
-type DrawTool = 'pen' | 'highlight' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'eraser' | 'text'
+type DrawTool = 'pen' | 'highlight' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'eraser' | 'text' | 'stamp'
 
 const PALETTE = ['#F5E642', '#00F5FF', '#FF2D9B', '#4ade80', '#fb923c', '#a78bfa', '#ffffff', '#ff4444']
 const SIZES   = [2, 4, 8]
 
 const TOOL_LABEL: Record<DrawTool, string> = {
   pen: 'Stylo', highlight: 'Surlignage', line: 'Ligne', arrow: 'Flèche',
-  rect: 'Rectangle', ellipse: 'Ellipse', eraser: 'Gomme', text: 'Texte',
+  rect: 'Rectangle', ellipse: 'Ellipse', eraser: 'Gomme', text: 'Texte', stamp: 'Tampon',
 }
+
+const STICKERS: { label: string; items: string[] }[] = [
+  { label: 'BONHOMMES', items: ['🧍','🙋','🤷','💁','🧑‍💻','👨‍🏫','👩‍🎓','🏃'] },
+  { label: 'EXPRESSIONS', items: ['🤔','💡','😮','😎','🥳','😀','😅','🤩'] },
+  { label: 'SYMBOLES', items: ['✅','❌','⭐','🔥','🎯','❓','❗','💯'] },
+  { label: 'RÉACTIONS', items: ['👍','👎','🎉','⚡','🚀','💪','👏','🏆'] },
+]
 
 function DrawingBoard({ onClose }: { onClose: () => void }) {
   const canvasRef  = useRef<HTMLCanvasElement>(null)
@@ -669,9 +677,10 @@ function DrawingBoard({ onClose }: { onClose: () => void }) {
   const isDown     = useRef(false)
   const orig       = useRef({ x: 0, y: 0 })
 
-  const [tool,  setTool]  = useState<DrawTool>('pen')
-  const [color, setColor] = useState('#F5E642')
-  const [size,  setSize]  = useState(3)
+  const [tool,        setTool]        = useState<DrawTool>('pen')
+  const [color,       setColor]       = useState('#F5E642')
+  const [size,        setSize]        = useState(3)
+  const [activeStamp, setActiveStamp] = useState('🙋')
   const [textInput, setTextInput] = useState<{ cx: number; cy: number; sx: number; sy: number } | null>(null)
 
   useEffect(() => {
@@ -800,6 +809,21 @@ function DrawingBoard({ onClose }: { onClose: () => void }) {
     ctx().clearRect(0, 0, c.width, c.height)
   }
 
+  function placeStamp(cx: number, cy: number) {
+    const c = ctx()
+    histRef.current.push(snap())
+    if (histRef.current.length > 40) histRef.current.shift()
+    const sz = 20 + size * 8
+    c.globalCompositeOperation = 'source-over'
+    c.globalAlpha = 1
+    c.font = `${sz}px sans-serif`
+    c.textBaseline = 'middle'
+    c.textAlign = 'center'
+    c.fillText(activeStamp, cx, cy)
+    c.textBaseline = 'alphabetic'
+    c.textAlign = 'left'
+  }
+
   function commitText(value: string) {
     setTextInput(null)
     if (!value.trim() || !textInput) return
@@ -829,6 +853,7 @@ function DrawingBoard({ onClose }: { onClose: () => void }) {
             setTextInput({ cx: (e.clientX - r.left) * scale, cy: (e.clientY - r.top) * scale, sx: e.clientX - r.left, sy: e.clientY - r.top })
             return
           }
+          if (tool === 'stamp') { placeStamp(pt(e).x, pt(e).y); return }
           isDown.current = true; startDraw(pt(e))
         }}
         onMouseMove={e => { e.stopPropagation(); moveDraw(pt(e)) }}
@@ -844,11 +869,12 @@ function DrawingBoard({ onClose }: { onClose: () => void }) {
             setTextInput({ cx: (touch.clientX - r.left) * scale, cy: (touch.clientY - r.top) * scale, sx: touch.clientX - r.left, sy: touch.clientY - r.top })
             return
           }
+          if (tool === 'stamp') { placeStamp(pt(e.touches[0]).x, pt(e.touches[0]).y); return }
           isDown.current = true; startDraw(pt(e.touches[0]))
         }}
         onTouchMove={e  => { e.preventDefault(); moveDraw(pt(e.touches[0])) }}
         onTouchEnd={e   => { e.preventDefault(); const t = e.changedTouches[0]; endDraw(t ? pt(t) : orig.current) }}
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 15, touchAction: 'none', cursor: tool === 'eraser' ? 'cell' : tool === 'text' ? 'text' : 'crosshair' }}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 15, touchAction: 'none', cursor: tool === 'eraser' ? 'cell' : tool === 'text' ? 'text' : tool === 'stamp' ? 'copy' : 'crosshair' }}
       />
 
       {/* Text input overlay */}
@@ -887,7 +913,7 @@ function DrawingBoard({ onClose }: { onClose: () => void }) {
       )}
 
       {/* Floating toolbar — left side */}
-      <div onClick={e => e.stopPropagation()} style={{
+      <div className="draw-tb" onClick={e => e.stopPropagation()} style={{
         position: 'absolute', left: 12, top: '50%',
         transform: 'translateY(-50%)',
         zIndex: 16,
@@ -899,6 +925,9 @@ function DrawingBoard({ onClose }: { onClose: () => void }) {
         boxShadow: '0 0 0 1px rgba(0,0,0,0.5), 0 0 32px rgba(0,245,255,0.06), 0 12px 48px rgba(0,0,0,0.7)',
         animation: 'boardIn 0.28s cubic-bezier(0.22,1,0.36,1) both',
         minWidth: 44,
+        maxHeight: 'calc(100vh - 120px)',
+        overflowY: 'auto',
+        overflowX: 'hidden',
       }}>
         {/* Tools */}
         <div className="mono" style={{ fontSize: 7, letterSpacing: '0.2em', color: 'rgba(0,245,255,0.35)', marginBottom: 2 }}>OUTILS</div>
@@ -969,6 +998,39 @@ function DrawingBoard({ onClose }: { onClose: () => void }) {
         <button title="Effacer tout" onClick={D(clear)} style={actionBtnStyle}>
           <Trash2 size={13} />
         </button>
+
+        {/* Separator */}
+        <div style={{ height: 1, background: 'rgba(255,255,255,0.06)', margin: '4px 0' }} />
+
+        {/* Stickers */}
+        {STICKERS.map(group => (
+          <div key={group.label}>
+            <div className="mono" style={{ fontSize: 7, letterSpacing: '0.2em', color: 'rgba(0,245,255,0.35)', marginBottom: 2, marginTop: 2 }}>{group.label}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 2 }}>
+              {group.items.map(emoji => {
+                const isActive = tool === 'stamp' && activeStamp === emoji
+                return (
+                  <button
+                    key={emoji}
+                    title={emoji}
+                    onClick={D(() => { setTool('stamp'); setActiveStamp(emoji) })}
+                    style={{
+                      width: 22, height: 22, fontSize: 14, lineHeight: 1,
+                      border: isActive ? '1px solid rgba(0,245,255,0.6)' : '1px solid rgba(255,255,255,0.06)',
+                      background: isActive ? 'rgba(0,245,255,0.1)' : 'rgba(255,255,255,0.02)',
+                      cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      transition: 'all 0.12s',
+                      boxShadow: isActive ? '0 0 6px rgba(0,245,255,0.25)' : 'none',
+                      padding: 0,
+                    }}
+                  >
+                    {emoji}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
 
         {/* Separator */}
         <div style={{ height: 1, background: 'rgba(255,255,255,0.06)', margin: '4px 0' }} />
