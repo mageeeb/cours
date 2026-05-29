@@ -35,6 +35,7 @@ export function PresentationMode({ course, slides, onClose }: {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showHint, setShowHint] = useState(true)
   const [animKey, setAnimKey] = useState(0)
+  const [showNav, setShowNav] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const [supabase] = useState(() => createClient())
   const channelRef = useRef<RealtimeChannel | null>(null)
@@ -167,7 +168,7 @@ export function PresentationMode({ course, slides, onClose }: {
       </div>
 
       {/* Main content */}
-      <div className="flex-1 overflow-hidden" style={{ position: 'relative' }} onClick={goNext}>
+      <div className="flex-1 overflow-hidden" style={{ position: 'relative' }} onClick={goNext} onMouseEnter={() => setShowNav(true)} onMouseLeave={() => setShowNav(false)}>
         <div key={`${animKey}`} style={{ position: 'absolute', inset: 0, overflowY: hasSide ? 'hidden' : 'auto', overflowX: 'hidden', animation: `${direction === 'next' ? 'slideInRight' : 'slideInLeft'} 0.45s cubic-bezier(0.22,1,0.36,1) both`, display: 'flex', flexDirection: 'column', alignItems: hasSide ? 'stretch' : 'center', padding: hasSide ? '16px 20px' : '3vw 6vw' }}>
           {!hasSide && <div style={{ flex: '1 1 0' }} />}
           <SlideRenderer slide={slide} revealCount={revealCount} checkedSteps={checkedSteps} setCheckedSteps={setCheckedSteps} />
@@ -175,8 +176,8 @@ export function PresentationMode({ course, slides, onClose }: {
         </div>
 
         {/* Side nav arrows */}
-        <NavArrow side="left" onClick={(e) => { e.stopPropagation(); goPrev() }} disabled={current === 0 && (slide.type !== 'concept' || revealCount === 0)} />
-        <NavArrow side="right" onClick={(e) => { e.stopPropagation(); goNext() }} disabled={current === slides.length - 1 && allRevealed} />
+        <NavArrow side="left" visible={showNav} onClick={(e) => { e.stopPropagation(); goPrev() }} disabled={current === 0 && (slide.type !== 'concept' || revealCount === 0)} />
+        <NavArrow side="right" visible={showNav} onClick={(e) => { e.stopPropagation(); goNext() }} disabled={current === slides.length - 1 && allRevealed} />
 
         {/* Keyboard hint */}
         {showHint && (
@@ -238,10 +239,23 @@ function PillBtn({ onClick, children, active, color }: { onClick: () => void; ch
   )
 }
 
-function NavArrow({ side, onClick, disabled }: { side: 'left' | 'right'; onClick: (e: React.MouseEvent) => void; disabled: boolean }) {
+function NavArrow({ side, onClick, disabled, visible }: { side: 'left' | 'right'; onClick: (e: React.MouseEvent) => void; disabled: boolean; visible: boolean }) {
+  const show = visible && !disabled
   return (
-    <button onClick={onClick} disabled={disabled} style={{ position: 'absolute', top: '50%', [side]: 20, transform: 'translateY(-50%)', width: 44, height: 44, border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(7,7,16,0.7)', color: disabled ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.5)', cursor: disabled ? 'default' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(8px)', transition: 'all 0.2s', zIndex: 5 }}>
-      {side === 'left' ? '←' : '→'}
+    <button onClick={onClick} disabled={disabled} style={{
+      position: 'absolute', top: '50%', [side]: 0, transform: 'translateY(-50%)',
+      width: 48, height: 80,
+      border: 'none',
+      background: `linear-gradient(${side === 'left' ? '90deg' : '270deg'}, rgba(0,0,0,0.55), transparent)`,
+      color: 'rgba(255,255,255,0.85)',
+      cursor: disabled ? 'default' : 'pointer',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      transition: 'opacity 0.25s ease',
+      opacity: show ? 1 : 0,
+      pointerEvents: show ? 'auto' : 'none',
+      zIndex: 5,
+    }}>
+      {side === 'left' ? <ChevronLeft size={22} /> : <ChevronRight size={22} />}
     </button>
   )
 }
